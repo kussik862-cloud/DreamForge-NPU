@@ -26,23 +26,43 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private data class Preset(val name: String, val positive: String, val negative: String = "")
+private data class Preset(
+    val name: String,
+    val positive: String,
+    val negative: String = "",
+    val group: String = "Мои",
+)
 
 private val BUILT_IN = listOf(
-    Preset("Лучшее качество", "masterpiece, best quality, very aesthetic, absurdres", "worst quality, low quality, jpeg artifacts"),
-    Preset("Анатомия", "perfect anatomy, detailed hands", "bad anatomy, bad hands, extra fingers, missing fingers, extra limbs"),
-    Preset("Кадр из аниме", "anime screencap, anime coloring, flat color"),
-    Preset("Реализм", "photorealistic, realistic skin texture, 85mm photo", "cartoon, drawing"),
-    Preset("Кино", "cinematic lighting, film grain, depth of field, dramatic shadows"),
-    Preset("Детальные глаза", "beautiful detailed eyes, detailed face"),
-    Preset("Детальный фон", "detailed background, scenery", "simple background, blurry background"),
-    Preset("Динамика", "dynamic pose, dynamic angle, motion lines"),
-    Preset("Акварель", "watercolor (medium), soft colors, traditional media"),
-    Preset("Манга", "monochrome, manga style, screentones, lineart"),
-    Preset("Неон", "neon lights, cyberpunk, night city, glowing"),
-    Preset("Мягкий свет", "soft lighting, warm colors, golden hour"),
-    Preset("Портрет", "portrait, close-up, looking at viewer"),
-    Preset("Без текста", "", "text, watermark, signature, logo, username"),
+    Preset("Лучшее качество", "masterpiece, best quality, very aesthetic, absurdres", "worst quality, low quality, jpeg artifacts", "Качество"),
+    Preset("Чёткость", "sharp focus, highly detailed, intricate details", "blurry, soft, out of focus", "Качество"),
+    Preset("Анатомия", "perfect anatomy, detailed hands", "bad anatomy, bad hands, extra fingers, missing fingers, extra limbs", "Качество"),
+    Preset("Лицо и глаза", "beautiful detailed eyes, detailed face", "asymmetrical eyes, deformed face", "Качество"),
+    Preset("Без текста", "", "text, watermark, signature, logo, username", "Качество"),
+    Preset("Как в оригинале", "official art, official style, source accurate, canon colors", "off-model", "Стиль"),
+    Preset("Кадр из аниме", "anime screencap, anime coloring, flat color", "3d, realistic", "Стиль"),
+    Preset("Ретро аниме 90-х", "1990s (style), retro artstyle, film grain", "", "Стиль"),
+    Preset("Реализм", "photorealistic, realistic skin texture, 85mm photo", "cartoon, drawing", "Стиль"),
+    Preset("3D рендер", "3d render, octane render, subsurface scattering", "flat color", "Стиль"),
+    Preset("Акварель", "watercolor (medium), soft colors, traditional media", "", "Стиль"),
+    Preset("Манга", "monochrome, manga style, screentones, lineart", "", "Стиль"),
+    Preset("Пиксель-арт", "pixel art, limited palette", "", "Стиль"),
+    Preset("Один человек", "solo", "multiple people, extra person", "Люди"),
+    Preset("Двое без путаницы", "2people, side by side, distinct characters, different outfits", "fused bodies, merged characters, clone, same face, extra arms", "Люди"),
+    Preset("Трое без путаницы", "3people, standing apart, distinct characters, different outfits", "fused bodies, merged characters, clone, same face, extra limbs", "Люди"),
+    Preset("Группа", "group picture, multiple people, distinct faces", "fused bodies, clone, same face", "Люди"),
+    Preset("Портрет", "portrait, close-up, looking at viewer", "", "Кадр"),
+    Preset("По пояс", "upper body", "", "Кадр"),
+    Preset("В полный рост", "full body, standing", "cropped, out of frame", "Кадр"),
+    Preset("Динамика", "dynamic pose, dynamic angle, motion lines", "stiff pose", "Кадр"),
+    Preset("Снизу", "from below, low angle", "", "Кадр"),
+    Preset("Сверху", "from above, high angle", "", "Кадр"),
+    Preset("Пейзаж", "scenery, wide shot, detailed background", "simple background", "Кадр"),
+    Preset("Кино", "cinematic lighting, depth of field, dramatic shadows", "", "Свет"),
+    Preset("Мягкий свет", "soft lighting, warm colors", "", "Свет"),
+    Preset("Закат", "golden hour, sunset, backlighting", "", "Свет"),
+    Preset("Ночь и неон", "night, neon lights, cyberpunk, glowing", "", "Свет"),
+    Preset("Студия", "studio lighting, simple background, rim light", "", "Свет"),
 )
 
 private fun tags(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -95,13 +115,52 @@ internal fun PromptPresetBar(prompt: String, negative: String, onChange: (String
     var custom by remember { mutableStateOf(load(context)) }
     var editing by remember { mutableStateOf(false) }
     val all = custom + BUILT_IN
+    val prefs = remember { context.getSharedPreferences("presets", Context.MODE_PRIVATE) }
+    var group by remember { mutableStateOf(prefs.getString("group", "Качество") ?: "Качество") }
+
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var backup by remember { mutableStateOf<Pair<String, String>?>(null) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(prompt)) }) { Text("Копировать") }
+        TextButton(onClick = {
+            val pasted = clipboard.getText()?.text.orEmpty()
+            if (pasted.isNotBlank()) onChange(if (prompt.isBlank()) pasted else "$prompt, $pasted", negative)
+        }) { Text("Вставить") }
+        TextButton(onClick = { onChange(tags(prompt).distinct().joinToString(", "), tags(negative).distinct().joinToString(", ")) }) {
+            Text("Убрать дубли")
+        }
+        TextButton(onClick = { onChange("$prompt BREAK ", negative) }) { Text("BREAK") }
+        TextButton(onClick = { backup = prompt to negative; onChange("", negative) }) { Text("Очистить") }
+        backup?.let { old ->
+            TextButton(onClick = { onChange(old.first, old.second); backup = null }) { Text("Вернуть") }
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        (listOf("Мои") + BUILT_IN.map { it.group }.distinct()).forEach { name ->
+            val active = all.count { it.group == name && selected(it, prompt, negative) }
+            val label = if (active > 0) "$name · $active" else name
+            val pick = {
+                group = name
+                prefs.edit().putString("group", name).apply()
+            }
+            if (name == group) Button(onClick = pick) { Text(label) }
+            else TextButton(onClick = pick) { Text(label) }
+        }
+    }
 
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedButton(onClick = { editing = true }) { Text("+ Свой") }
-        all.forEach { preset ->
+        if (group == "Мои") OutlinedButton(onClick = { editing = true }) { Text("+ Свой") }
+        all.filter { it.group == group }.forEach { preset ->
             val click = {
                 val (p, n) = toggle(preset, all, prompt, negative)
                 onChange(p, n)

@@ -71,18 +71,6 @@ private class LocalVision(private val context: Context) {
         }
     }
 
-    fun translate(text: String): String {
-        cancelled = false
-        val blank = File(context.cacheDir, "blank.jpg")
-        val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
-        blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
-        return ask(
-            blank,
-            "Ignore the image. Translate this Russian image prompt into English comma separated tags. " +
-                "Reply with the translation only: $text",
-        )
-    }
-
     val ready: Boolean get() = engineAvailable && model.exists() && projector.exists()
 
     fun describe(image: Uri, instruction: String, note: String): String {
@@ -198,7 +186,6 @@ private fun VisionProgress(vision: LocalVision) {
     OutlinedButton(onClick = { vision.stop() }, modifier = Modifier.fillMaxWidth()) { Text("Отменить") }
 }
 
-private val CYRILLIC = Regex("[\u0400-\u04FF]")
 
 private val IDEAS = listOf(
     "a lighthouse on a cliff during a storm, dramatic sky, cinematic lighting",
@@ -212,40 +199,15 @@ private val IDEAS = listOf(
 @Composable
 internal fun PromptAssistantButton(prompt: String, onReplace: (String) -> Unit, onApply: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val vision = remember { LocalVision(context.applicationContext) }
-    DisposableEffect(Unit) { onDispose { vision.stop() } }
-
     Column(Modifier.fillMaxWidth().animateContentSize()) {
-        OutlinedButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Помощник промпта: стиль, поза, персонаж, фон")
         }
-        if (CYRILLIC.containsMatchIn(prompt)) {
-            Button(
-                enabled = !busy && vision.ready,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    busy = true
-                    error = ""
-                    scope.launch {
-                        try {
-                            onReplace(withContext(Dispatchers.IO) { vision.translate(prompt) })
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.message ?: "Ошибка перевода"
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-            ) { Text(if (vision.ready) "Перевести на английский" else "Для перевода добавьте нейросеть в помощнике") }
+        if (RuTranslator.CYRILLIC.containsMatchIn(prompt)) {
+            Button(onClick = { onReplace(RuTranslator.translate(prompt)) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Перевести на английский")
+            }
         }
-        if (busy) VisionProgress(vision)
-        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     if (open) PromptAssistantDialog(onApply = onApply, onClose = { open = false })
 }
@@ -255,6 +217,7 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vision = remember { LocalVision(context.applicationContext) }
+    val tagger = remember { Tagger(context.applicationContext) }
     val prefs = remember { context.getSharedPreferences("prompt_assistant", Context.MODE_PRIVATE) }
     var texts by remember { mutableStateOf(SLOTS.associate { it.first to (prefs.getString(it.first, "") ?: "") }) }
     var notes by remember { mutableStateOf(emptyMap<String, String>()) }
@@ -304,8 +267,14 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             run("Копирую файл нейросети…") {
-                val target = if (picking == "mmproj") vision.projector else vision.model
-                withContext(Dispatchers.IO) { vision.import(uri, target) }
+                withContext(Dispatchers.IO) {
+                    when (picking) {
+                        "onnx" -> tagger.import(uri, tagger.model)
+                        "csv" -> tagger.import(uri, tagger.labels)
+                        "mmproj" -> vision.import(uri, vision.projector)
+                        else -> vision.import(uri, vision.model)
+                    }
+                }
             }
         }
     }
@@ -321,7 +290,16 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 Modifier.verticalScroll(rememberScrollState()).animateContentSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Нейросеть, видящая фото (GGUF)", style = MaterialTheme.typography.titleSmall)
+                Text("Быстрые теги по фото (WD14)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = busy == null, onClick = { picking = "onnx"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && tagger.model.exists()) "model.onnx ✓" else "model.onnx")
+                    }
+                    TextButton(enabled = busy == null, onClick = { picking = "csv"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && tagger.labels.exists()) "tags.csv ✓" else "tags.csv")
+                    }
+                }
+                Text("Медленная нейросеть (необязательно)", style = MaterialTheme.typography.titleSmall)
                 if (!vision.engineAvailable) Text("Движок нейросети не вошёл в эту сборку.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = busy == null, onClick = { picking = "model"; modelPicker.launch(arrayOf("*/*")) }) {
@@ -333,7 +311,8 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 }
                 busy?.let {
                     Text(it)
-                    VisionProgress(vision)
+                    if (it.startsWith("Определяю")) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else VisionProgress(vision)
                 }
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
 
@@ -355,12 +334,30 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                             Text(if (photos.containsKey(key)) "Фото ✓" else "Фото")
                         }
                         TextButton(
-                            enabled = busy == null && ready && photos.containsKey(key),
+                            enabled = busy == null && photos.containsKey(key) && version >= 0 && (tagger.ready || ready),
                             onClick = {
                                 val photo = photos.getValue(key)
                                 val note = notes[key].orEmpty()
-                                run("Описываю фото…") {
-                                    setText(key, withContext(Dispatchers.IO) { vision.describe(photo, instruction, note) })
+                                if (tagger.ready) {
+                                    busy = "Определяю теги…"
+                                    message = ""
+                                    scope.launch {
+                                        val started = System.currentTimeMillis()
+                                        try {
+                                            setText(key, withContext(Dispatchers.IO) { tagger.tags(photo, key) })
+                                            message = "Готово за ${(System.currentTimeMillis() - started) / 100 / 10.0} с"
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Throwable) {
+                                            message = e.message ?: "Ошибка теггера"
+                                        } finally {
+                                            busy = null
+                                        }
+                                    }
+                                } else {
+                                    run("Описываю фото…") {
+                                        setText(key, withContext(Dispatchers.IO) { vision.describe(photo, instruction, note) })
+                                    }
                                 }
                             },
                         ) { Text("Описать") }
@@ -389,15 +386,8 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 enabled = busy == null,
                 onClick = {
                     val result = combined()
-                    if (vision.ready && CYRILLIC.containsMatchIn(result)) {
-                        run("Перевожу на английский…") {
-                            onApply(withContext(Dispatchers.IO) { vision.translate(result) })
-                            onClose()
-                        }
-                    } else {
-                        if (result.isNotEmpty()) onApply(result)
-                        onClose()
-                    }
+                    if (result.isNotEmpty()) onApply(RuTranslator.translate(result))
+                    onClose()
                 },
             ) { Text("Добавить в промпт") }
         },

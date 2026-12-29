@@ -2157,6 +2157,13 @@ fun ModelRunScreen(
                             }
                         }
 
+                        PromptAssistantButton { added ->
+                            val joined = if (promptField.text.isBlank()) added else promptField.text.trimEnd(' ', ',') + ", " + added
+                            promptField.update(
+                                androidx.compose.ui.text.input.TextFieldValue(joined, androidx.compose.ui.text.TextRange(joined.length)),
+                            )
+                        }
+
                         ControlledPromptTagTextField(
                             controller = promptField,
                             autocompleteAvailable = tagAutocompleteAvailable,

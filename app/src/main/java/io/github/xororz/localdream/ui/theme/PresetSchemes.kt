@@ -12,6 +12,14 @@ import io.github.xororz.localdream.R
  * when dynamic color is disabled. Only the standard contrast variant is shipped.
  */
 enum class ThemePreset(@param:StringRes val nameRes: Int) {
+    SAKURA(R.string.theme_sakura),
+    EMERALD(R.string.theme_emerald),
+    SUNSET(R.string.theme_sunset),
+    SKY(R.string.theme_sky),
+    GOLD(R.string.theme_gold),
+    RUBY(R.string.theme_ruby),
+    LIME(R.string.theme_lime),
+    GRAPE(R.string.theme_grape),
     VIOLET(R.string.theme_violet),
     CRIMSON(R.string.theme_crimson),
     NEON(R.string.theme_neon),
@@ -23,6 +31,14 @@ enum class ThemePreset(@param:StringRes val nameRes: Int) {
 }
 
 fun ThemePreset.scheme(isDark: Boolean): ColorScheme = when (this) {
+    ThemePreset.SAKURA -> if (isDark) themed(0xFFFFB0D0, 0xFF6B2A48, 0xFF150C11, 0xFF26161F) else oceanLightScheme.copy(primary = Color(0xFFA83A69))
+    ThemePreset.EMERALD -> if (isDark) themed(0xFF6EE7A8, 0xFF0F4D30, 0xFF08110C, 0xFF122018) else oceanLightScheme.copy(primary = Color(0xFF0F7A45))
+    ThemePreset.SUNSET -> if (isDark) themed(0xFFFF9E64, 0xFF6A2F0E, 0xFF150D08, 0xFF271A11) else oceanLightScheme.copy(primary = Color(0xFFB24A0E))
+    ThemePreset.SKY -> if (isDark) themed(0xFF7CC8FF, 0xFF0E476B, 0xFF081018, 0xFF111E2B) else oceanLightScheme.copy(primary = Color(0xFF0B6394))
+    ThemePreset.GOLD -> if (isDark) themed(0xFFF5CF5B, 0xFF5A4500, 0xFF120F06, 0xFF221D0E) else oceanLightScheme.copy(primary = Color(0xFF7A5D00))
+    ThemePreset.RUBY -> if (isDark) themed(0xFFFF6B7A, 0xFF70101F, 0xFF120607, 0xFF230D10) else oceanLightScheme.copy(primary = Color(0xFFA3142B))
+    ThemePreset.LIME -> if (isDark) themed(0xFFC6F55A, 0xFF3E5200, 0xFF0D1106, 0xFF1A210D) else oceanLightScheme.copy(primary = Color(0xFF4F6A00))
+    ThemePreset.GRAPE -> if (isDark) themed(0xFFD79BFF, 0xFF4E1F73, 0xFF100917, 0xFF1F1329) else oceanLightScheme.copy(primary = Color(0xFF7A32AD))
     ThemePreset.VIOLET -> if (isDark) themed(0xFFB6A0FF, 0xFF3B2A78, 0xFF0E0B18, 0xFF1B1630) else oceanLightScheme.copy(primary = Color(0xFF6241C7))
     ThemePreset.CRIMSON -> if (isDark) themed(0xFFFF8FA3, 0xFF6E1F30, 0xFF160B0E, 0xFF261419) else oceanLightScheme.copy(primary = Color(0xFFB3203F))
     ThemePreset.NEON -> if (isDark) themed(0xFF4DF3E0, 0xFF00504A, 0xFF06100F, 0xFF0E1D1C) else oceanLightScheme.copy(primary = Color(0xFF006A62))

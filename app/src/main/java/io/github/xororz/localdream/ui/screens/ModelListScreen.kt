@@ -1,5 +1,6 @@
 package io.github.xororz.localdream.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -3929,7 +3930,8 @@ private fun AppearanceSection() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = 4.dp)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     ThemePreset.entries.forEach { preset ->
@@ -3941,7 +3943,6 @@ private fun AppearanceSection() {
                             onClick = {
                                 themeController.update { it.copy(preset = preset) }
                             },
-                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -4008,17 +4009,7 @@ private fun ThemeSwatch(
     val scheme = preset.scheme(isDark)
     val alpha = if (enabled) 1f else 0.45f
     val description = stringResource(preset.nameRes)
-    val polygon = when (preset) {
-        ThemePreset.TANGERINE -> MaterialShapes.Cookie9Sided
-        ThemePreset.FOREST -> MaterialShapes.Clover4Leaf
-        ThemePreset.OCEAN -> MaterialShapes.Sunny
-        ThemePreset.AMBER -> MaterialShapes.Cookie6Sided
-        ThemePreset.VIOLET -> MaterialShapes.Flower
-        ThemePreset.CRIMSON -> MaterialShapes.Heart
-        ThemePreset.NEON -> MaterialShapes.Gem
-        ThemePreset.BLACK -> MaterialShapes.Circle
-    }
-    val shape = polygon.toShape()
+    val shape = androidx.compose.foundation.shape.CircleShape
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Surface(
             onClick = onClick,

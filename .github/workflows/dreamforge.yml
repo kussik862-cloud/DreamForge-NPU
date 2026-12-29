@@ -20,7 +20,16 @@ jobs:
           rustup target add aarch64-linux-android
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || true
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: |
+            app/src/main/assets/qnnlibs
+            app/src/main/assets/licenses
+            app/src/main/jniLibs
+          key: engine-v1-${{ hashFiles('app/src/main/cpp/src/**', 'app/src/main/cpp/CMakeLists.txt') }}
       - name: Qualcomm SDK
+        if: steps.engine.outputs.cache-hit != 'true'
         run: |
           V=2.51.0.260929
           curl -fL --retry 3 -o /tmp/qairt.zip "https://softwarecenter.qualcomm.com/api/download/software/sdks/Qualcomm_AI_Runtime_Community/All/$V/v$V.zip"
@@ -29,6 +38,7 @@ jobs:
           test -d "$RUNNER_TEMP/q/qairt/$V/include/QNN"
           echo "QNN_SDK_ROOT=$RUNNER_TEMP/q/qairt/$V" >> "$GITHUB_ENV"
       - name: Native backend
+        if: steps.engine.outputs.cache-hit != 'true'
         run: |
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           sed -i "s|/data/android-ndk-r28|$NDK|" app/src/main/cpp/CMakePresets.json

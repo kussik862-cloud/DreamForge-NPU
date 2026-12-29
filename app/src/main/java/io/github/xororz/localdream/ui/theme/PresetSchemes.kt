@@ -12,6 +12,10 @@ import io.github.xororz.localdream.R
  * when dynamic color is disabled. Only the standard contrast variant is shipped.
  */
 enum class ThemePreset(@param:StringRes val nameRes: Int) {
+    VIOLET(R.string.theme_violet),
+    CRIMSON(R.string.theme_crimson),
+    NEON(R.string.theme_neon),
+    BLACK(R.string.theme_black),
     TANGERINE(R.string.theme_tangerine),
     FOREST(R.string.theme_forest),
     OCEAN(R.string.theme_ocean),
@@ -19,6 +23,10 @@ enum class ThemePreset(@param:StringRes val nameRes: Int) {
 }
 
 fun ThemePreset.scheme(isDark: Boolean): ColorScheme = when (this) {
+    ThemePreset.VIOLET -> if (isDark) themed(0xFFB6A0FF, 0xFF3B2A78, 0xFF0E0B18, 0xFF1B1630) else oceanLightScheme.copy(primary = Color(0xFF6241C7))
+    ThemePreset.CRIMSON -> if (isDark) themed(0xFFFF8FA3, 0xFF6E1F30, 0xFF160B0E, 0xFF261419) else oceanLightScheme.copy(primary = Color(0xFFB3203F))
+    ThemePreset.NEON -> if (isDark) themed(0xFF4DF3E0, 0xFF00504A, 0xFF06100F, 0xFF0E1D1C) else oceanLightScheme.copy(primary = Color(0xFF006A62))
+    ThemePreset.BLACK -> if (isDark) themed(0xFFE0E0E0, 0xFF333333, 0xFF000000, 0xFF0D0D0D) else oceanLightScheme.copy(primary = Color(0xFF222222))
     ThemePreset.TANGERINE -> if (isDark) tangerineDarkScheme else tangerineLightScheme
     ThemePreset.FOREST -> if (isDark) forestDarkScheme else forestLightScheme
     ThemePreset.OCEAN -> if (isDark) oceanDarkScheme else oceanLightScheme
@@ -327,4 +335,24 @@ private val amberDarkScheme = darkColorScheme(
     surfaceContainer = Color(0xFF222017),
     surfaceContainerHigh = Color(0xFF2D2A21),
     surfaceContainerHighest = Color(0xFF38352B),
+)
+
+// THEME-DREAMFORGE
+private fun themed(accent: Long, container: Long, base: Long, card: Long): ColorScheme = oceanDarkScheme.copy(
+    primary = Color(accent),
+    onPrimary = Color(0xFF101010),
+    primaryContainer = Color(container),
+    onPrimaryContainer = Color(0xFFF5F2FF),
+    secondary = Color(accent),
+    onSecondary = Color(0xFF101010),
+    secondaryContainer = Color(container),
+    onSecondaryContainer = Color(0xFFF5F2FF),
+    background = Color(base),
+    surface = Color(base),
+    surfaceDim = Color(base),
+    surfaceContainerLowest = Color(base),
+    surfaceContainerLow = Color(card),
+    surfaceContainer = Color(card),
+    surfaceContainerHigh = Color(card),
+    surfaceContainerHighest = Color(card),
 )

@@ -73,6 +73,20 @@ private class LocalVision(private val context: Context) {
 
     val ready: Boolean get() = engineAvailable && model.exists() && projector.exists()
 
+    /** Turns a free-form idea into prompt tags. The blank picture is only there for the CLI. */
+    fun idea(text: String): String {
+        cancelled = false
+        val blank = File(context.cacheDir, "blank.jpg")
+        val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
+        blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+        return ask(
+            blank,
+            "Ignore the picture. Turn this image idea into a polished image generation prompt: " +
+                "short comma separated English Danbooru-style tags covering subject, appearance, pose, " +
+                "background and lighting. Fix mistakes, remove filler words. Reply with tags only. Idea: $text",
+        )
+    }
+
     fun describe(image: Uri, instruction: String, note: String): String {
         cancelled = false
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -187,6 +201,20 @@ private fun VisionProgress(vision: LocalVision) {
 }
 
 
+private val FILLER = setOf("please", "i want", "make", "draw", "нарисуй", "сделай", "хочу", "пожалуйста", "чтобы", "мне")
+
+/** Translates, splits into tags and drops filler words and duplicates. Instant. */
+private fun cleanTags(text: String): String {
+    var value = text.lowercase()
+    FILLER.forEach { value = value.replace(Regex("(?<![\\p{L}])" + Regex.escape(it) + "(?![\\p{L}])"), " ") }
+    return RuTranslator.translate(value)
+        .split(',', '.', ';', '\n')
+        .map { it.replace(Regex("\\s+"), " ").trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(", ")
+}
+
 private val IDEAS = listOf(
     "a lighthouse on a cliff during a storm, dramatic sky, cinematic lighting",
     "cozy cafe on a rainy evening, warm light, detailed background",
@@ -281,6 +309,12 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     DisposableEffect(Unit) { onDispose { vision.stop() } }
 
     val ready = version >= 0 && vision.engineAvailable && vision.model.exists() && vision.projector.exists()
+    val tagOk = version >= 0 && tagger.ready
+    var engine by remember { mutableStateOf(prefs.getString("engine", "tagger") ?: "tagger") }
+    // With only one of the two installed, that one is used.
+    val useTagger = if (tagOk && ready) engine == "tagger" else tagOk
+    var idea by remember { mutableStateOf(prefs.getString("idea", "") ?: "") }
+    var ideaTags by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = { vision.stop(); onClose() },
@@ -316,6 +350,48 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 }
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
 
+                Text("Идея", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = idea,
+                    onValueChange = { idea = it; prefs.edit().putString("idea", it).apply() },
+                    label = { Text("Опишите своими словами") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = busy == null && idea.isNotBlank(), onClick = { ideaTags = cleanTags(idea) }) {
+                        Text("Быстро")
+                    }
+                    TextButton(
+                        enabled = busy == null && idea.isNotBlank() && ready,
+                        onClick = {
+                            val request = idea
+                            run("Придумываю теги…") {
+                                ideaTags = cleanTags(withContext(Dispatchers.IO) { vision.idea(request) })
+                            }
+                        },
+                    ) { Text("Через ИИ") }
+                }
+                if (ideaTags.isNotEmpty()) {
+                    OutlinedTextField(value = ideaTags, onValueChange = { ideaTags = it }, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = busy == null, onClick = { onApply(ideaTags); onClose() }) { Text("Идею в промпт") }
+                }
+
+                Text("Кто описывает фото", style = MaterialTheme.typography.titleSmall)
+                if (tagOk && ready) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("tagger" to "Теггер", "ai" to "ИИ").forEach { (value, label) ->
+                            val pick = {
+                                engine = value
+                                prefs.edit().putString("engine", value).apply()
+                            }
+                            if (engine == value) Button(onClick = pick) { Text(label) }
+                            else OutlinedButton(onClick = pick) { Text(label) }
+                        }
+                    }
+                } else {
+                    Text(if (tagOk) "Теггер" else if (ready) "ИИ" else "Ничего не загружено")
+                }
+
                 SLOTS.forEach { (key, title, instruction) ->
                     Text(title, style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(
@@ -334,11 +410,11 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                             Text(if (photos.containsKey(key)) "Фото ✓" else "Фото")
                         }
                         TextButton(
-                            enabled = busy == null && photos.containsKey(key) && version >= 0 && (tagger.ready || ready),
+                            enabled = busy == null && photos.containsKey(key) && version >= 0 && (tagOk || ready),
                             onClick = {
                                 val photo = photos.getValue(key)
                                 val note = notes[key].orEmpty()
-                                if (tagger.ready) {
+                                if (useTagger) {
                                     busy = "Определяю теги…"
                                     message = ""
                                     scope.launch {

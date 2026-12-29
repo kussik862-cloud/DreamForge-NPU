@@ -33,6 +33,7 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           sed -i "s|/data/android-ndk-r28|$NDK|" app/src/main/cpp/CMakePresets.json
           export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK"
+          sed -i '1i #![allow(dangerous_implicit_autorefs)]' app/src/main/cpp/3rdparty/tokenizers-cpp/rust/src/lib.rs
           cd app/src/main/cpp
           bash build.sh
       - uses: actions/cache@v4

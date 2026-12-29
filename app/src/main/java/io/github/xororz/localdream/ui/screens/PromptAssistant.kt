@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,11 @@ private class LocalVision(private val context: Context) {
     val projector = File(dir, "mmproj.gguf")
 
     @Volatile private var process: Process? = null
+    @Volatile private var cancelled = false
+
+    /** Live state for the UI: what the model is doing and what it has written so far. */
+    @Volatile var stage = ""
+    @Volatile var partial = ""
 
     val engineAvailable: Boolean get() = binary.exists()
 
@@ -66,6 +72,7 @@ private class LocalVision(private val context: Context) {
     }
 
     fun translate(text: String): String {
+        cancelled = false
         val blank = File(context.cacheDir, "blank.jpg")
         val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
         blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
@@ -79,34 +86,87 @@ private class LocalVision(private val context: Context) {
     val ready: Boolean get() = engineAvailable && model.exists() && projector.exists()
 
     fun describe(image: Uri, instruction: String, note: String): String {
+        cancelled = false
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(image)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 896) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val bitmap = context.contentResolver.openInputStream(image)!!.use {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Не удалось прочитать фото")
         val input = File(context.cacheDir, "vision.jpg")
-        input.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
-        return ask(input, if (note.isBlank()) instruction else "$instruction Pay attention to: $note")
+        // Large pictures take many minutes on a phone CPU, so shrink to 448 px.
+        val ratio = minOf(1f, 448f / maxOf(bitmap.width, bitmap.height))
+        val small = android.graphics.Bitmap.createScaledBitmap(
+            bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(56), (bitmap.height * ratio).toInt().coerceAtLeast(56), true,
+        )
+        input.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+        val extra = if (note.isBlank()) "" else " User wish: $note."
+        return ask(input, "$instruction$extra Answer only with short English tags, at most 30.")
     }
 
     private fun ask(input: File, prompt: String): String {
         val log = File(context.cacheDir, "vision.log")
+        partial = ""
+        stage = "Загружаю нейросеть…"
         try {
             val started = ProcessBuilder(
                 binary.absolutePath, "-m", model.absolutePath, "--mmproj", projector.absolutePath,
-                "--image", input.absolutePath, "-p", prompt, "-n", "300", "--temp", "0.2", "-t", "6",
+                "--image", input.absolutePath, "-p", prompt, "-n", "120", "-c", "4096",
+                "--temp", "0.2", "-t", "6", "--no-warmup",
             ).redirectError(log).start()
             process = started
-            val answer = started.inputStream.bufferedReader().readText().trim()
+            // No input is ever sent; closing it stops the CLI from waiting in chat mode.
+            started.outputStream.close()
+            if (cancelled) started.destroyForcibly()
+            var timedOut = false
+            val watchdog = Thread {
+                try {
+                    if (!started.waitFor(6, java.util.concurrent.TimeUnit.MINUTES)) {
+                        timedOut = true
+                        started.destroyForcibly()
+                    }
+                } catch (ignored: InterruptedException) {
+                }
+            }.apply { start() }
+            val monitor = Thread {
+                try {
+                    while (started.isAlive) {
+                        val text = if (log.exists()) log.readText() else ""
+                        stage = when {
+                            partial.isNotEmpty() -> "Пишу описание…"
+                            text.contains("decod") -> "Читаю фото…"
+                            text.contains("encod") -> "Кодирую фото…"
+                            else -> "Загружаю нейросеть…"
+                        }
+                        Thread.sleep(1000)
+                    }
+                } catch (ignored: Exception) {
+                }
+            }.apply { start() }
+            val output = StringBuilder()
+            started.inputStream.reader().use { reader ->
+                val buffer = CharArray(64)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    output.append(buffer, 0, count)
+                    partial = output.toString().trim()
+                }
+            }
             val code = started.waitFor()
+            watchdog.interrupt()
+            monitor.interrupt()
+            val answer = output.toString().trim()
+            check(!cancelled) { "Отменено" }
+            check(!timedOut) { "Нейросеть не успела за 6 минут. Возьмите модель поменьше (SmolVLM 500M)." }
             check(code == 0 && answer.isNotEmpty()) {
-                "Нейросеть не ответила (код $code). " + log.readText().takeLast(300)
+                "Нейросеть не ответила (код $code). " + log.readText().takeLast(400)
             }
             return answer.replace('\n', ' ')
         } finally {
+            process?.destroy()
             process = null
             input.delete()
             log.delete()
@@ -114,8 +174,28 @@ private class LocalVision(private val context: Context) {
     }
 
     fun stop() {
+        cancelled = true
         process?.destroyForcibly()
     }
+}
+
+@Composable
+private fun VisionProgress(vision: LocalVision) {
+    var seconds by remember { mutableStateOf(0) }
+    var stage by remember { mutableStateOf("") }
+    var partial by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            stage = vision.stage
+            partial = vision.partial
+            kotlinx.coroutines.delay(500)
+            seconds = seconds + 1
+        }
+    }
+    LinearProgressIndicator(Modifier.fillMaxWidth())
+    Text("$stage ${seconds / 2} с")
+    if (partial.isNotEmpty()) Text(partial, style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(onClick = { vision.stop() }, modifier = Modifier.fillMaxWidth()) { Text("Отменить") }
 }
 
 private val CYRILLIC = Regex("[\u0400-\u04FF]")
@@ -164,7 +244,7 @@ internal fun PromptAssistantButton(prompt: String, onReplace: (String) -> Unit, 
                 },
             ) { Text(if (vision.ready) "Перевести на английский" else "Для перевода добавьте нейросеть в помощнике") }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) VisionProgress(vision)
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     if (open) PromptAssistantDialog(onApply = onApply, onClose = { open = false })
@@ -234,7 +314,7 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     val ready = version >= 0 && vision.engineAvailable && vision.model.exists() && vision.projector.exists()
 
     AlertDialog(
-        onDismissRequest = { if (busy == null) onClose() },
+        onDismissRequest = { vision.stop(); onClose() },
         title = { Text("Помощник промпта") },
         text = {
             Column(
@@ -253,7 +333,7 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 }
                 busy?.let {
                     Text(it)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    VisionProgress(vision)
                 }
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
 
@@ -321,6 +401,6 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 },
             ) { Text("Добавить в промпт") }
         },
-        dismissButton = { TextButton(enabled = busy == null, onClick = onClose) { Text("Закрыть") } },
+        dismissButton = { TextButton(onClick = { vision.stop(); onClose() }) { Text("Закрыть") } },
     )
 }

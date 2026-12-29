@@ -4013,6 +4013,10 @@ private fun ThemeSwatch(
         ThemePreset.FOREST -> MaterialShapes.Clover4Leaf
         ThemePreset.OCEAN -> MaterialShapes.Sunny
         ThemePreset.AMBER -> MaterialShapes.Cookie6Sided
+        ThemePreset.VIOLET -> MaterialShapes.Flower
+        ThemePreset.CRIMSON -> MaterialShapes.Heart
+        ThemePreset.NEON -> MaterialShapes.Gem
+        ThemePreset.BLACK -> MaterialShapes.Circle
     }
     val shape = polygon.toShape()
     Box(modifier = modifier, contentAlignment = Alignment.Center) {

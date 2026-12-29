@@ -27,7 +27,7 @@
         android:name="android.hardware.npu"
         android:required="false" />
 
-    <application
+    <application android:localeConfig="@xml/locales_config"
         android:name=".LocalDreamApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

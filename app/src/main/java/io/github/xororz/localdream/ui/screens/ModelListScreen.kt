@@ -3948,6 +3948,8 @@ private fun AppearanceSection() {
                 }
             }
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            LanguageRow()
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

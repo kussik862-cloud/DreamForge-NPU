@@ -64,7 +64,7 @@ fun LocalDreamTheme(themeState: ThemeState, content: @Composable () -> Unit) {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        else -> themeState.preset.scheme(darkTheme)
+        else -> themeState.preset.scheme(darkTheme).glass()
     }
 
     MaterialExpressiveTheme(
@@ -72,6 +72,6 @@ fun LocalDreamTheme(themeState: ThemeState, content: @Composable () -> Unit) {
         typography = Typography,
         shapes = Shapes,
         motionScheme = MotionScheme.expressive(),
-        content = content,
+        content = { GlassBackground(!themeState.dynamicColor, content) },
     )
 }

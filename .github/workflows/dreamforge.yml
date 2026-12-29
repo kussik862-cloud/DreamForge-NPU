@@ -74,9 +74,25 @@ jobs:
         with:
           path: df.keystore
           key: df-keystore-1
+      - name: Signing key
+        env:
+          DF_KEYSTORE: ${{ secrets.DF_KEYSTORE }}
+          DF_PASS: ${{ secrets.DF_PASS }}
+        run: |
+          if [ -n "$DF_KEYSTORE" ]; then
+            echo "$DF_KEYSTORE" | base64 -d > df.keystore
+          else
+            [ -f df.keystore ] || keytool -genkeypair -keystore df.keystore -storepass dreamforge -keypass dreamforge -alias df -keyalg RSA -keysize 2048 -validity 9000 -dname CN=DreamForge
+            openssl enc -aes-256-cbc -pbkdf2 -in df.keystore -out df.keystore.enc -pass env:DF_PASS
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: df-key
+          path: df.keystore.enc
+          if-no-files-found: ignore
+          retention-days: 1
       - name: APK
         run: |
-          [ -f df.keystore ] || keytool -genkeypair -keystore df.keystore -storepass dreamforge -keypass dreamforge -alias df -keyalg RSA -keysize 2048 -validity 9000 -dname CN=DreamForge
           bash gradlew :app:assembleBasicDebug -PRELEASE_STORE_FILE="$PWD/df.keystore" -PRELEASE_STORE_PASSWORD=dreamforge -PRELEASE_KEY_ALIAS=df -PRELEASE_KEY_PASSWORD=dreamforge
       - uses: actions/upload-artifact@v4
         with:

@@ -71,6 +71,19 @@ private class LocalVision(private val context: Context) {
         }
     }
 
+    fun translate(text: String): String {
+        val blank = File(context.cacheDir, "blank.jpg")
+        val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
+        blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+        return ask(
+            blank,
+            "Ignore the image. Translate this Russian image prompt into English comma separated tags. " +
+                "Reply with the translation only: $text",
+        )
+    }
+
+    val ready: Boolean get() = engineAvailable && model.exists() && projector.exists()
+
     fun describe(image: Uri, instruction: String, note: String): String {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(image)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -82,12 +95,15 @@ private class LocalVision(private val context: Context) {
         } ?: error("Не удалось прочитать фото")
         val input = File(context.cacheDir, "vision.jpg")
         input.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+        return ask(input, if (note.isBlank()) instruction else "$instruction Pay attention to: $note")
+    }
+
+    private fun ask(input: File, prompt: String): String {
         val log = File(context.cacheDir, "vision.log")
-        val prompt = if (note.isBlank()) instruction else "$instruction Pay attention to: $note"
         try {
             val started = ProcessBuilder(
                 binary.absolutePath, "-m", model.absolutePath, "--mmproj", projector.absolutePath,
-                "--image", input.absolutePath, "-p", prompt, "-n", "160", "--temp", "0.2", "-t", "6",
+                "--image", input.absolutePath, "-p", prompt, "-n", "300", "--temp", "0.2", "-t", "6",
             ).redirectError(log).start()
             process = started
             val answer = started.inputStream.bufferedReader().readText().trim()
@@ -108,11 +124,54 @@ private class LocalVision(private val context: Context) {
     }
 }
 
+private val CYRILLIC = Regex("[\u0400-\u04FF]")
+
+private val IDEAS = listOf(
+    "a lighthouse on a cliff during a storm, dramatic sky, cinematic lighting",
+    "cozy cafe on a rainy evening, warm light, detailed background",
+    "floating islands with waterfalls, fantasy landscape, golden hour",
+    "astronaut in a field of glowing flowers, night sky, soft light",
+    "old japanese street in autumn, falling leaves, anime style",
+    "crystal cave with a calm lake, blue glow, highly detailed",
+)
+
 @Composable
-internal fun PromptAssistantButton(onApply: (String) -> Unit) {
+internal fun PromptAssistantButton(prompt: String, onReplace: (String) -> Unit, onApply: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("Помощник промпта: стиль, поза, персонаж, фон")
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vision = remember { LocalVision(context.applicationContext) }
+    DisposableEffect(Unit) { onDispose { vision.stop() } }
+
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        OutlinedButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Помощник промпта: стиль, поза, персонаж, фон")
+        }
+        if (CYRILLIC.containsMatchIn(prompt)) {
+            Button(
+                enabled = !busy && vision.ready,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    busy = true
+                    error = ""
+                    scope.launch {
+                        try {
+                            onReplace(withContext(Dispatchers.IO) { vision.translate(prompt) })
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Ошибка перевода"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (vision.ready) "Перевести на английский" else "Для перевода добавьте нейросеть в помощнике") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     if (open) PromptAssistantDialog(onApply = onApply, onClose = { open = false })
 }
@@ -130,6 +189,18 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     var message by remember { mutableStateOf("") }
     var version by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf("") }
+    var saved by remember {
+        mutableStateOf((prefs.getString("saved", "") ?: "").split('\n').filter { it.isNotBlank() })
+    }
+
+    fun store(list: List<String>) {
+        saved = list
+        prefs.edit().putString("saved", list.joinToString("\n")).apply()
+    }
+
+    fun combined(): String = SLOTS.map { texts[it.first].orEmpty().replace('\n', ' ').trim().trimEnd(',', '.') }
+        .filter { it.isNotEmpty() }
+        .joinToString(", ")
 
     fun setText(key: String, value: String) {
         texts = texts + (key to value)
@@ -223,6 +294,20 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                     }
                 }
 
+                OutlinedButton(onClick = { setText("background", IDEAS.random()) }) { Text("Случайная идея") }
+                OutlinedButton(
+                    enabled = combined().isNotEmpty(),
+                    onClick = { store((listOf(combined()) + saved).distinct().take(20)) },
+                ) { Text("Сохранить набор") }
+                saved.forEach { item ->
+                    Row {
+                        TextButton(enabled = busy == null, onClick = { onApply(item); onClose() }) {
+                            Text(item.take(28))
+                        }
+                        TextButton(onClick = { store(saved - item) }) { Text("✕") }
+                    }
+                }
+
                 Text("Быстрые теги (в стиль)", style = MaterialTheme.typography.titleSmall)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
@@ -243,11 +328,16 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
             Button(
                 enabled = busy == null,
                 onClick = {
-                    val result = SLOTS.map { texts[it.first].orEmpty().trim().trimEnd(',', '.') }
-                        .filter { it.isNotEmpty() }
-                        .joinToString(", ")
-                    if (result.isNotEmpty()) onApply(result)
-                    onClose()
+                    val result = combined()
+                    if (vision.ready && CYRILLIC.containsMatchIn(result)) {
+                        run("Перевожу на английский…") {
+                            onApply(withContext(Dispatchers.IO) { vision.translate(result) })
+                            onClose()
+                        }
+                    } else {
+                        if (result.isNotEmpty()) onApply(result)
+                        onClose()
+                    }
                 },
             ) { Text("Добавить в промпт") }
         },

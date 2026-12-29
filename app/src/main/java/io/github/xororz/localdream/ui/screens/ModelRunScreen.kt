@@ -2157,7 +2157,14 @@ fun ModelRunScreen(
                             }
                         }
 
-                        PromptAssistantButton { added ->
+                        PromptAssistantButton(
+                            prompt = promptField.text,
+                            onReplace = { translated ->
+                                promptField.update(
+                                    androidx.compose.ui.text.input.TextFieldValue(translated, androidx.compose.ui.text.TextRange(translated.length)),
+                                )
+                            },
+                        ) { added ->
                             val joined = if (promptField.text.isBlank()) added else promptField.text.trimEnd(' ', ',') + ", " + added
                             promptField.update(
                                 androidx.compose.ui.text.input.TextFieldValue(joined, androidx.compose.ui.text.TextRange(joined.length)),

@@ -31,6 +31,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.xororz.localdream"
+        applicationIdSuffix = ".dreamforge"
         minSdk = 28
 //        minSdk = 31
         targetSdk = 37

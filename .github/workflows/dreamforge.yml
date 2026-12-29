@@ -1,0 +1,50 @@
+name: DreamForge NPU
+on:
+  push:
+    branches: [ dreamforge ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          rustup target add aarch64-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+      - name: Qualcomm SDK
+        run: |
+          V=2.51.0.260929
+          curl -fL --retry 3 -o /tmp/qairt.zip "https://softwarecenter.qualcomm.com/api/download/software/sdks/Qualcomm_AI_Runtime_Community/All/$V/v$V.zip"
+          unzip -q /tmp/qairt.zip -d "$RUNNER_TEMP/q"
+          rm /tmp/qairt.zip
+          test -d "$RUNNER_TEMP/q/qairt/$V/include/QNN"
+          echo "QNN_SDK_ROOT=$RUNNER_TEMP/q/qairt/$V" >> "$GITHUB_ENV"
+      - name: Native backend
+        run: |
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          sed -i "s|/data/android-ndk-r28|$NDK|" app/src/main/cpp/CMakePresets.json
+          export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK"
+          cd app/src/main/cpp
+          bash build.sh
+      - uses: actions/cache@v4
+        with:
+          path: df.keystore
+          key: df-keystore-1
+      - name: APK
+        run: |
+          [ -f df.keystore ] || keytool -genkeypair -keystore df.keystore -storepass dreamforge -keypass dreamforge -alias df -keyalg RSA -keysize 2048 -validity 9000 -dname CN=DreamForge
+          bash gradlew :app:assembleBasicDebug -PRELEASE_STORE_FILE="$PWD/df.keystore" -PRELEASE_STORE_PASSWORD=dreamforge -PRELEASE_KEY_ALIAS=df -PRELEASE_KEY_PASSWORD=dreamforge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DreamForge-NPU-apk
+          path: app/build/outputs/apk/basic/debug/*.apk
+          if-no-files-found: error

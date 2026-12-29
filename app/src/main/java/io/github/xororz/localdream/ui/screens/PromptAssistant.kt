@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,11 +40,6 @@ private val SLOTS = listOf(
     Triple("pose", "Поза", "Describe only the body pose, camera angle and composition of this image as short comma separated English tags."),
     Triple("character", "Персонаж", "Describe only the appearance and clothes of the character in this image as short comma separated English tags."),
     Triple("background", "Фон", "Describe only the background and environment of this image as short comma separated English tags."),
-)
-
-private val QUICK = listOf(
-    "masterpiece, best quality", "anime style", "photorealistic", "cinematic lighting",
-    "watercolor", "detailed background", "soft light", "dynamic angle",
 )
 
 /** Runs llama.cpp's multimodal CLI locally. Nothing leaves the device. */
@@ -308,20 +302,6 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                     }
                 }
 
-                Text("Быстрые теги (в стиль)", style = MaterialTheme.typography.titleSmall)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QUICK.forEach { tag ->
-                        OutlinedButton(onClick = {
-                            val current = texts["style"].orEmpty()
-                            if (!current.contains(tag)) {
-                                setText("style", if (current.isBlank()) tag else "$current, $tag")
-                            }
-                        }) { Text(tag) }
-                    }
-                }
             }
         },
         confirmButton = {

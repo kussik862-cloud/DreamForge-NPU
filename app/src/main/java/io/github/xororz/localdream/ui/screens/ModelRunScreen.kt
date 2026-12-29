@@ -2185,6 +2185,18 @@ fun ModelRunScreen(
                             },
                         )
 
+                        PromptPresetBar(prompt = promptField.text, negative = negativePromptField.text) { newPrompt, newNegative ->
+                            fun set(field: PromptFieldController, value: String) {
+                                if (value != field.text) {
+                                    field.update(
+                                        androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length)),
+                                    )
+                                }
+                            }
+                            set(promptField, newPrompt)
+                            set(negativePromptField, newNegative)
+                        }
+
                         ControlledPromptTagTextField(
                             controller = negativePromptField,
                             autocompleteAvailable = tagAutocompleteAvailable,

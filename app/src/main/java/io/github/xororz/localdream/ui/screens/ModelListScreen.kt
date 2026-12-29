@@ -885,7 +885,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 title = {
                     Column {
                         Text(
-                            text = "Local Dream✨",
+                            text = "DreamForge✨",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

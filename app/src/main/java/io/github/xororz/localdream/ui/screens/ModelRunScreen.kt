@@ -2173,6 +2173,12 @@ fun ModelRunScreen(
 
                         PromptAssistantButton(
                             prompt = promptField.text,
+                            onNegative = { added ->
+                                val value = if (negativePromptField.text.isBlank()) added else negativePromptField.text.trimEnd(' ', ',') + ", " + added
+                                negativePromptField.update(
+                                    androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length)),
+                                )
+                            },
                             onReplace = { translated ->
                                 promptField.update(
                                     androidx.compose.ui.text.input.TextFieldValue(translated, androidx.compose.ui.text.TextRange(translated.length)),

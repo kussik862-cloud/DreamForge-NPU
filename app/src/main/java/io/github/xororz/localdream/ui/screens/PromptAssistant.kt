@@ -81,9 +81,13 @@ private class LocalVision(private val context: Context) {
         blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
         return ask(
             blank,
-            "Ignore the picture. Turn this image idea into a polished image generation prompt: " +
-                "short comma separated English Danbooru-style tags covering subject, appearance, pose, " +
-                "background and lighting. Fix mistakes, remove filler words. Reply with tags only. Idea: $text",
+            "Ignore the picture. You write tags for an image generator. Follow the user's request exactly. " +
+                "Reply in exactly this format: POSITIVE: tag, tag NEGATIVE: tag, tag " +
+                "Rules: English only, at most 18 positive and 8 negative tags, no sentences, no explanations. " +
+                "Unwanted things go ONLY to NEGATIVE and without the word no. " +
+                "Example request: girl in a forest without a hat. " +
+                "Example reply: POSITIVE: 1girl, forest, standing, soft light NEGATIVE: hat " +
+                text,
         )
     }
 
@@ -215,6 +219,28 @@ private fun cleanTags(text: String): String {
         .joinToString(", ")
 }
 
+/** Splits a reply or a typed idea into wanted and unwanted tags. */
+private fun splitIdea(text: String): Pair<String, String> {
+    val marker = Regex("negative( prompt)?\\s*:", RegexOption.IGNORE_CASE)
+    val found = marker.find(text)
+    val first = if (found == null) text else text.substring(0, found.range.first)
+    val second = if (found == null) "" else text.substring(found.range.last + 1)
+    val unwanted = Regex("^(no|not|without)\\s+(a |an |the )?", RegexOption.IGNORE_CASE)
+    fun tags(value: String) = value
+        .replace(Regex("positive( prompt)?\\s*:", RegexOption.IGNORE_CASE), "")
+        .split(',', ';', '\n', '.')
+        .map { it.trim().trim('"', '*', '-', ' ') }
+        .filter { it.isNotEmpty() && it.length <= 60 }
+    val all = tags(first)
+    val positive = all.filter { !unwanted.containsMatchIn(it) }.distinct().take(22)
+    val negative = (tags(second) + all.filter { unwanted.containsMatchIn(it) })
+        .map { it.replace(unwanted, "") }
+        .filter { it.isNotEmpty() && it !in positive }
+        .distinct()
+        .take(12)
+    return positive.joinToString(", ") to negative.joinToString(", ")
+}
+
 private val IDEAS = listOf(
     "a lighthouse on a cliff during a storm, dramatic sky, cinematic lighting",
     "cozy cafe on a rainy evening, warm light, detailed background",
@@ -225,7 +251,12 @@ private val IDEAS = listOf(
 )
 
 @Composable
-internal fun PromptAssistantButton(prompt: String, onReplace: (String) -> Unit, onApply: (String) -> Unit) {
+internal fun PromptAssistantButton(
+    prompt: String,
+    onReplace: (String) -> Unit,
+    onNegative: (String) -> Unit = {},
+    onApply: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
@@ -237,11 +268,22 @@ internal fun PromptAssistantButton(prompt: String, onReplace: (String) -> Unit, 
             }
         }
     }
-    if (open) PromptAssistantDialog(onApply = onApply, onClose = { open = false })
+    if (open) {
+        PromptAssistantDialog(
+            current = prompt, onReplace = onReplace, onNegative = onNegative,
+            onApply = onApply, onClose = { open = false },
+        )
+    }
 }
 
 @Composable
-private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit) {
+private fun PromptAssistantDialog(
+    current: String,
+    onReplace: (String) -> Unit,
+    onNegative: (String) -> Unit,
+    onApply: (String) -> Unit,
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vision = remember { LocalVision(context.applicationContext) }
@@ -315,6 +357,13 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
     val useTagger = if (tagOk && ready) engine == "tagger" else tagOk
     var idea by remember { mutableStateOf(prefs.getString("idea", "") ?: "") }
     var ideaTags by remember { mutableStateOf("") }
+    var ideaNegative by remember { mutableStateOf("") }
+    var editCurrent by remember { mutableStateOf(false) }
+
+    fun show(result: Pair<String, String>) {
+        ideaTags = result.first
+        ideaNegative = result.second
+    }
 
     AlertDialog(
         onDismissRequest = { vision.stop(); onClose() },
@@ -354,26 +403,52 @@ private fun PromptAssistantDialog(onApply: (String) -> Unit, onClose: () -> Unit
                 OutlinedTextField(
                     value = idea,
                     onValueChange = { idea = it; prefs.edit().putString("idea", it).apply() },
-                    label = { Text("Опишите своими словами") },
+                    label = { Text("Идея или просьба: «добавь дождь», «без шляпы»") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (current.isNotBlank()) {
+                    val flip = { editCurrent = !editCurrent }
+                    if (editCurrent) Button(onClick = flip) { Text("✓ Менять мой промпт") }
+                    else OutlinedButton(onClick = flip) { Text("Менять мой промпт") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = busy == null && idea.isNotBlank(), onClick = { ideaTags = cleanTags(idea) }) {
-                        Text("Быстро")
-                    }
+                    TextButton(
+                        enabled = busy == null && idea.isNotBlank(),
+                        onClick = { editCurrent = false; show(splitIdea(cleanTags(idea))) },
+                    ) { Text("Быстро") }
                     TextButton(
                         enabled = busy == null && idea.isNotBlank() && ready,
                         onClick = {
-                            val request = idea
+                            val request = if (editCurrent) {
+                                "Current tags: $current. Change them as asked and return the full list. Request: $idea"
+                            } else {
+                                "Request: $idea"
+                            }
                             run("Придумываю теги…") {
-                                ideaTags = cleanTags(withContext(Dispatchers.IO) { vision.idea(request) })
+                                show(splitIdea(withContext(Dispatchers.IO) { vision.idea(request) }))
                             }
                         },
                     ) { Text("Через ИИ") }
                 }
-                if (ideaTags.isNotEmpty()) {
-                    OutlinedTextField(value = ideaTags, onValueChange = { ideaTags = it }, modifier = Modifier.fillMaxWidth())
-                    Button(enabled = busy == null, onClick = { onApply(ideaTags); onClose() }) { Text("Идею в промпт") }
+                if (ideaTags.isNotEmpty() || ideaNegative.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = ideaTags, onValueChange = { ideaTags = it },
+                        label = { Text("Промпт") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = ideaNegative, onValueChange = { ideaNegative = it },
+                        label = { Text("Негативный промпт") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        enabled = busy == null,
+                        onClick = {
+                            if (ideaTags.isNotBlank()) {
+                                if (editCurrent) onReplace(ideaTags) else onApply(ideaTags)
+                            }
+                            if (ideaNegative.isNotBlank()) onNegative(ideaNegative)
+                            onClose()
+                        },
+                    ) { Text("Применить") }
                 }
 
                 Text("Кто описывает фото", style = MaterialTheme.typography.titleSmall)

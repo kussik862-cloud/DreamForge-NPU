@@ -74,6 +74,32 @@ jobs:
         with:
           path: df.keystore
           key: df-keystore-1
+      - name: DiT engine from the official Local Dream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v3.0.0-alpha.10 -R xororz/local-dream -p '*.apk' -D "$RUNNER_TEMP/rel"
+          APK=$(ls "$RUNNER_TEMP"/rel/*.apk | grep -vi filter | head -n1)
+          echo "Using $APK"
+          unzip -l "$APK" | awk '{print $4}' | grep -E '^(lib|assets)/' || true
+          unzip -q "$APK" 'lib/arm64-v8a/*' 'assets/*' -d "$RUNNER_TEMP/apk"
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets
+          for f in "$RUNNER_TEMP"/apk/lib/arm64-v8a/*.so; do
+            n=$(basename "$f")
+            if echo "$n" | grep -qiE 'dit|ggml|diffusion|hexagon|htp' && [ ! -e "app/src/main/jniLibs/arm64-v8a/$n" ]; then
+              cp "$f" app/src/main/jniLibs/arm64-v8a/
+              echo "added lib $n"
+            fi
+          done
+          rm -rf "$RUNNER_TEMP/apk/assets/dexopt"
+          (cd "$RUNNER_TEMP/apk/assets" && find . -type f) | while read -r f; do
+            if [ ! -e "app/src/main/assets/$f" ]; then
+              mkdir -p "app/src/main/assets/$(dirname "$f")"
+              cp "$RUNNER_TEMP/apk/assets/$f" "app/src/main/assets/$f"
+              echo "added asset $f"
+            fi
+          done
+          test -f app/src/main/jniLibs/arm64-v8a/libdit_engine.so
       - name: Signing key
         env:
           DF_KEYSTORE: ${{ secrets.DF_KEYSTORE }}

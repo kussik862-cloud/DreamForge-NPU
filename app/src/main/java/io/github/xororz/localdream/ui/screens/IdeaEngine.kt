@@ -67,6 +67,53 @@ internal object IdeaEngine {
     private fun matches(idea: String, name: String): Boolean =
         Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(name) + "[а-я]{0,2}(?![\\p{L}\\p{N}])").containsMatchIn(idea)
 
+    // Thousands of characters from the tagger's selected_tags.csv: tag words to tag, popular first.
+    private var library: List<Pair<List<String>, String>> = emptyList()
+
+    fun learn(file: java.io.File) {
+        if (library.isNotEmpty() || !file.exists()) return
+        library = runCatching {
+            file.readLines().drop(1).map { it.split(',') }
+                .filter { it.size >= 4 && it[2] == "4" }
+                .sortedByDescending { it[3].toIntOrNull() ?: 0 }
+                .map { cells ->
+                    val words = cells[1].substringBefore("_(").split('_').filter { it.isNotEmpty() }
+                    words to cells[1].replace('_', ' ').replace("(", "\\(").replace(")", "\\)")
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    private val LETTERS = mapOf(
+        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ж' to "j", 'з' to "z", 'и' to "i",
+        'й' to "i", 'к' to "k", 'л' to "r", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s",
+        'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "ts", 'ч' to "ch", 'ш' to "sh", 'щ' to "sh",
+        'ы' to "y", 'э' to "e", 'ю' to "yu", 'я' to "ya",
+    )
+
+    /** Russian spelling of a name in latin letters, with the variants Japanese names usually need. */
+    private fun latin(word: String): Set<String> {
+        if (!RuTranslator.CYRILLIC.containsMatchIn(word)) return setOf(word)
+        fun spell(value: String, l: String) = value.map { if (it == 'л') l else LETTERS[it] ?: "" }.joinToString("")
+        val japanese = word.replace("дзи", "ji").replace("дж", "j").replace("си", "shi").replace("ти", "chi")
+        return setOf(spell(word, "r"), spell(word, "l"), spell(japanese, "r"), spell(japanese, "l"))
+    }
+
+    private fun fromLibrary(idea: String): List<String> {
+        val words = Regex("[\\p{L}\\p{N}]+").findAll(idea).flatMap { latin(it.value) }.toSet()
+        val found = mutableListOf<String>()
+        val used = mutableSetOf<String>()
+        for ((name, tag) in library) {
+            val single = name.size == 1
+            if (name.isEmpty() || (single && name[0].length < 5)) continue
+            if (name.all { it in words } && name.none { it in used }) {
+                found.add(tag)
+                used.addAll(name)
+                if (found.size == 4) break
+            }
+        }
+        return found
+    }
+
     /** Known characters found in the idea, and the idea without their names. */
     fun characters(idea: String): Pair<List<String>, String> {
         var rest = idea.lowercase().replace('ё', 'е')
@@ -76,6 +123,12 @@ internal object IdeaEngine {
             if (hit != null) {
                 found.add(tags)
                 rest = rest.replace(hit, " ")
+            }
+        }
+        if (found.isEmpty()) {
+            fromLibrary(rest).forEach { tag ->
+                found.add(tag)
+                tag.substringBefore(" \\(").split(' ').forEach { rest = rest.replace(it, " ") }
             }
         }
         return found to rest.trim()
@@ -93,7 +146,7 @@ internal object IdeaEngine {
             if (asText) {
                 append("Reply as: POSITIVE: one or two short English sentences NEGATIVE: tag, tag ")
             } else {
-                append("Reply as: POSITIVE: tag, tag NEGATIVE: tag, tag (English tags, at most 18 positive). ")
+                append("Reply as: POSITIVE: tag, tag NEGATIVE: tag, tag (English tags, up to 40 positive). ")
             }
             if (order.isNotBlank()) append("The user tells you directly, obey it: $order. ")
             append("Idea: $text")

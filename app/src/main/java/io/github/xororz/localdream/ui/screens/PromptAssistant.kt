@@ -110,7 +110,7 @@ private class LocalVision(private val context: Context) {
         try {
             val started = ProcessBuilder(
                 binary.absolutePath, "-m", model.absolutePath, "--mmproj", projector.absolutePath,
-                "--image", input.absolutePath, "-p", prompt, "-n", "120", "-c", "4096",
+                "--image", input.absolutePath, "-p", prompt, "-n", "320", "-c", "4096",
                 "--temp", "0.2", "-t", "6", "--no-warmup",
             ).redirectError(log).start()
             process = started
@@ -223,7 +223,7 @@ private fun splitIdea(text: String): Pair<String, String> {
         .map { it.trim().trim('"', '*', '-', ' ') }
         .filter { it.isNotEmpty() && it.length <= 60 }
     val all = tags(first)
-    val positive = all.filter { !unwanted.containsMatchIn(it) }.distinct().take(22)
+    val positive = all.filter { !unwanted.containsMatchIn(it) }.distinct().take(45)
     val negative = (tags(second) + all.filter { unwanted.containsMatchIn(it) })
         .map { it.replace(unwanted, "") }
         .filter { it.isNotEmpty() && it !in positive }
@@ -384,6 +384,7 @@ private fun PromptAssistantDialog(
     var ideaTags by remember { mutableStateOf("") }
     var ideaNegative by remember { mutableStateOf("") }
     var asText by remember { mutableStateOf(false) }
+    LaunchedEffect(version) { withContext(Dispatchers.IO) { IdeaEngine.learn(tagger.labels) } }
     var editCurrent by remember { mutableStateOf(false) }
 
     fun show(result: Pair<String, String>) {

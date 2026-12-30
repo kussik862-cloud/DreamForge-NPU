@@ -353,6 +353,8 @@ fun ModelRunScreen(
     var denoiseStrength by remember { mutableFloatStateOf(GenerationDefaults.GLOBAL.denoiseStrength) }
     var useOpenCL by remember { mutableStateOf(false) }
     var batchCounts by remember { mutableIntStateOf(GenerationDefaults.GLOBAL.batchCounts) }
+    val batchResults = remember { androidx.compose.runtime.mutableStateListOf<BatchResult>() }
+    var showBatchGrid by remember { mutableStateOf(false) }
     var scheduler by remember { mutableStateOf(GenerationDefaults.GLOBAL.scheduler) }
     var aspectRatio by remember { mutableStateOf(GenerationDefaults.GLOBAL.aspectRatio) }
     var showCustomAspectRatioDialog by remember { mutableStateOf(false) }
@@ -1533,6 +1535,14 @@ fun ModelRunScreen(
         }
     }
 
+    if (showBatchGrid) {
+        BatchGridDialog(
+            results = batchResults,
+            onUseSeed = { seed = it.toString(); saveAllFields() },
+            onClose = { showBatchGrid = false },
+        )
+    }
+
     LaunchedEffect(serviceState) {
         when (val state = serviceState) {
             is GenerationState.Progress -> {
@@ -1550,6 +1560,10 @@ fun ModelRunScreen(
                     Log.d("ModelRunScreen", "update bitmap")
 
                     state.seed?.let { returnedSeed = it }
+                    if (batchResults.none { it.bitmap === state.bitmap }) {
+                        batchResults.add(BatchResult(state.bitmap, state.seed))
+                        if (batchResults.size > 1 && batchResults.size >= batchCounts) showBatchGrid = true
+                    }
                     progress = 0f
 
                     val genTime = generationStartTime?.let { startTime ->
@@ -2196,6 +2210,12 @@ fun ModelRunScreen(
                             set(promptField, newPrompt)
                             set(negativePromptField, newNegative)
                         }
+                        BatchControls(
+                            count = batchCounts,
+                            results = batchResults.size,
+                            onCount = { onBatchCountsChange(it.toFloat()) },
+                            onShow = { showBatchGrid = true },
+                        )
 
                         ControlledPromptTagTextField(
                             controller = negativePromptField,
@@ -2241,7 +2261,7 @@ fun ModelRunScreen(
 
                                 // If seed is set, only generate once regardless of batch count
                                 val actualBatchCount =
-                                    if (seed.isNotBlank()) 1 else batchCounts
+                                    batchCounts.also { batchResults.clear() }
 
                                 batchGenerationJob = coroutineScope.launch {
                                     // Freeze the selected reference set for the
@@ -2299,7 +2319,7 @@ fun ModelRunScreen(
                                             putExtra("steps", steps.roundToInt())
                                             putExtra("cfg", cfg)
                                             seed.toLongOrNull()
-                                                ?.let { putExtra("seed", it) }
+                                                ?.let { putExtra("seed", it + i) }
                                             putExtra("width", currentWidth)
                                             putExtra("height", currentHeight)
                                             // Backend now crops progress previews to the

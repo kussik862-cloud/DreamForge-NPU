@@ -2267,7 +2267,7 @@ fun ModelRunScreen(
 
                                 // If seed is set, only generate once regardless of batch count
                                 val actualBatchCount =
-                                    batchCounts.also { batchResults.clear() }
+                                    batchCounts.also { batchResults.clear(); PromptHistory.add(context, promptField.text, negativePromptField.text) }
 
                                 batchGenerationJob = coroutineScope.launch {
                                     // Freeze the selected reference set for the

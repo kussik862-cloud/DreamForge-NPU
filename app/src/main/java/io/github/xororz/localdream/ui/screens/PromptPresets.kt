@@ -120,10 +120,13 @@ internal fun PromptPresetBar(prompt: String, negative: String, onChange: (String
 
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var backup by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var history by remember { mutableStateOf(false) }
+    if (history) PromptHistoryDialog(onPick = onChange, onClose = { history = false })
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        TextButton(onClick = { history = true }) { Text("История") }
         TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(prompt)) }) { Text("Копировать") }
         TextButton(onClick = {
             val pasted = clipboard.getText()?.text.orEmpty()

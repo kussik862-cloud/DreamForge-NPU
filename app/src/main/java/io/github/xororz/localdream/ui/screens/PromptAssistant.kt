@@ -79,16 +79,7 @@ private class LocalVision(private val context: Context) {
         val blank = File(context.cacheDir, "blank.jpg")
         val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
         blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
-        return ask(
-            blank,
-            "Ignore the picture. You write tags for an image generator. Follow the user's request exactly. " +
-                "Reply in exactly this format: POSITIVE: tag, tag NEGATIVE: tag, tag " +
-                "Rules: English only, at most 18 positive and 8 negative tags, no sentences, no explanations. " +
-                "Unwanted things go ONLY to NEGATIVE and without the word no. " +
-                "Example request: girl in a forest without a hat. " +
-                "Example reply: POSITIVE: 1girl, forest, standing, soft light NEGATIVE: hat " +
-                text,
-        )
+        return ask(blank, text)
     }
 
     fun describe(image: Uri, instruction: String, note: String): String {
@@ -258,15 +249,49 @@ internal fun PromptAssistantButton(
     onApply: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vision = remember { LocalVision(context.applicationContext) }
+    DisposableEffect(Unit) { onDispose { vision.stop() } }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Помощник промпта: стиль, поза, персонаж, фон")
         }
         if (RuTranslator.CYRILLIC.containsMatchIn(prompt)) {
             Button(onClick = { onReplace(RuTranslator.translate(prompt)) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Перевести на английский")
+                Text("Быстрый перевод (словарь)")
             }
+            OutlinedButton(
+                enabled = !busy && vision.ready,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    busy = true
+                    error = ""
+                    val source = prompt
+                    scope.launch {
+                        try {
+                            val reply = withContext(Dispatchers.IO) {
+                                vision.idea(
+                                    "Translate this image prompt from Russian to English. Keep the meaning and order, " +
+                                        "add nothing. Reply with the translation only: $source",
+                                )
+                            }
+                            onReplace(reply)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Ошибка перевода"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (vision.ready) "Точный перевод (ИИ, дольше)" else "Для точного перевода загрузите ИИ в помощнике") }
         }
+        if (busy) VisionProgress(vision)
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     if (open) {
         PromptAssistantDialog(
@@ -358,6 +383,7 @@ private fun PromptAssistantDialog(
     var idea by remember { mutableStateOf(prefs.getString("idea", "") ?: "") }
     var ideaTags by remember { mutableStateOf("") }
     var ideaNegative by remember { mutableStateOf("") }
+    var asText by remember { mutableStateOf(false) }
     var editCurrent by remember { mutableStateOf(false) }
 
     fun show(result: Pair<String, String>) {
@@ -411,21 +437,35 @@ private fun PromptAssistantDialog(
                     if (editCurrent) Button(onClick = flip) { Text("✓ Менять мой промпт") }
                     else OutlinedButton(onClick = flip) { Text("Менять мой промпт") }
                 }
+                Text("Слова в кавычках — это просьба к помощнику.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "Тегами", true to "Текстом").forEach { (value, label) ->
+                        if (asText == value) Button(onClick = { asText = value }) { Text(label) }
+                        else OutlinedButton(onClick = { asText = value }) { Text(label) }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         enabled = busy == null && idea.isNotBlank(),
-                        onClick = { editCurrent = false; show(splitIdea(cleanTags(idea))) },
+                        onClick = { editCurrent = false; show(IdeaEngine.quick(idea) to "") },
                     ) { Text("Быстро") }
                     TextButton(
                         enabled = busy == null && idea.isNotBlank() && ready,
                         onClick = {
-                            val request = if (editCurrent) {
-                                "Current tags: $current. Change them as asked and return the full list. Request: $idea"
-                            } else {
-                                "Request: $idea"
-                            }
-                            run("Придумываю теги…") {
-                                show(splitIdea(withContext(Dispatchers.IO) { vision.idea(request) }))
+                            val source = idea
+                            val text = asText
+                            val request = IdeaEngine.request(source, text, if (editCurrent) current else "")
+                            run("Придумываю…") {
+                                val reply = withContext(Dispatchers.IO) { vision.idea(request) }
+                                if (text) {
+                                    val parts = reply.split(Regex("negative\\s*:", RegexOption.IGNORE_CASE), limit = 2)
+                                    val positive = parts[0].replace(Regex("positive\\s*:", RegexOption.IGNORE_CASE), "").trim()
+                                    val known = IdeaEngine.quick(IdeaEngine.characters(IdeaEngine.split(source).first).first.joinToString(", "))
+                                    show(listOf(known, positive).filter { it.isNotBlank() }.joinToString(", ") to parts.getOrElse(1) { "" }.trim())
+                                } else {
+                                    val (positive, negative) = splitIdea(reply)
+                                    show(IdeaEngine.clean(positive, source) to negative)
+                                }
                             }
                         },
                     ) { Text("Через ИИ") }

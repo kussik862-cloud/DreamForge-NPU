@@ -381,9 +381,14 @@ private fun PromptAssistantDialog(
     // With only one of the two installed, that one is used.
     val useTagger = if (tagOk && ready) engine == "tagger" else tagOk
     var idea by remember { mutableStateOf(prefs.getString("idea", "") ?: "") }
-    var ideaTags by remember { mutableStateOf("") }
-    var ideaNegative by remember { mutableStateOf("") }
-    var asText by remember { mutableStateOf(false) }
+    var ideaTags by remember { mutableStateOf(prefs.getString("ideaTags", "") ?: "") }
+    var ideaNegative by remember { mutableStateOf(prefs.getString("ideaNegative", "") ?: "") }
+    var asText by remember { mutableStateOf(prefs.getBoolean("asText", false)) }
+    // The answer survives closing the dialog and restarting the app.
+    LaunchedEffect(ideaTags, ideaNegative, asText) {
+        prefs.edit().putString("ideaTags", ideaTags).putString("ideaNegative", ideaNegative)
+            .putBoolean("asText", asText).apply()
+    }
     LaunchedEffect(version) { withContext(Dispatchers.IO) { IdeaEngine.learn(tagger.labels) } }
     var editCurrent by remember { mutableStateOf(false) }
 
@@ -393,7 +398,7 @@ private fun PromptAssistantDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { vision.stop(); onClose() },
+        onDismissRequest = { if (busy == null) onClose() },
         title = { Text("Помощник промпта") },
         text = {
             Column(

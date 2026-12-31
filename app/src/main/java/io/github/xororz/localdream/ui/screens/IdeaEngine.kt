@@ -158,7 +158,8 @@ internal object IdeaEngine {
             if (order.isNotBlank()) append("The user tells you directly, obey it: $order. ")
             append("Idea: $text. ")
             if (asText) {
-                append("Answer in English with complete natural sentences forming one paragraph. ")
+                append("Answer in English with at most 3 short sentences that describe only what is visible. ")
+                append("No feelings, story, mission or atmosphere talk. ")
                 append("No tag lists, no labels, no negative prompt. Finish the last sentence.")
             } else {
                 append("Answer exactly as: POSITIVE: tag, tag NEGATIVE: tag, tag ")

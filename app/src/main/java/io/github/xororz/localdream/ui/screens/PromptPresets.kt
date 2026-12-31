@@ -1,6 +1,14 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package io.github.xororz.localdream.ui.screens
 
 import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -121,57 +129,65 @@ internal fun PromptPresetBar(prompt: String, negative: String, onChange: (String
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var backup by remember { mutableStateOf<Pair<String, String>?>(null) }
     var history by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(prefs.getBoolean("open", false)) }
+    var tools by remember { mutableStateOf(false) }
     if (history) PromptHistoryDialog(onPick = onChange, onClose = { history = false })
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        TextButton(onClick = { history = true }) { Text("История") }
-        TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(prompt)) }) { Text("Копировать") }
-        TextButton(onClick = {
-            val pasted = clipboard.getText()?.text.orEmpty()
-            if (pasted.isNotBlank()) onChange(if (prompt.isBlank()) pasted else "$prompt, $pasted", negative)
-        }) { Text("Вставить") }
-        TextButton(onClick = { onChange(tags(prompt).distinct().joinToString(", "), tags(negative).distinct().joinToString(", ")) }) {
-            Text("Убрать дубли")
-        }
-        TextButton(onClick = { onChange("$prompt BREAK ", negative) }) { Text("BREAK") }
-        TextButton(onClick = { backup = prompt to negative; onChange("", negative) }) { Text("Очистить") }
-        backup?.let { old ->
-            TextButton(onClick = { onChange(old.first, old.second); backup = null }) { Text("Вернуть") }
-        }
-    }
+    val total = all.count { selected(it, prompt, negative) }
 
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        (listOf("Мои") + BUILT_IN.map { it.group }.distinct()).forEach { name ->
-            val active = all.count { it.group == name && selected(it, prompt, negative) }
-            val label = if (active > 0) "$name · $active" else name
-            val pick = {
-                group = name
-                prefs.edit().putString("group", name).apply()
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).animateContentSize()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalButton(onClick = { open = !open; prefs.edit().putBoolean("open", open).apply() }) {
+                    Text("Пресеты" + (if (total > 0) " · $total" else "") + if (open) " ▴" else " ▾")
+                }
+                TextButton(onClick = { history = true }) { Text("История") }
+                TextButton(onClick = { tools = !tools }) { Text(if (tools) "Ещё ▴" else "Ещё ▾") }
             }
-            if (name == group) Button(onClick = pick) { Text(label) }
-            else TextButton(onClick = pick) { Text(label) }
-        }
-    }
-
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (group == "Мои") OutlinedButton(onClick = { editing = true }) { Text("+ Свой") }
-        all.filter { it.group == group }.forEach { preset ->
-            val click = {
-                val (p, n) = toggle(preset, all, prompt, negative)
-                onChange(p, n)
+            if (tools) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(prompt)) }) { Text("Копировать") }
+                    TextButton(onClick = {
+                        val pasted = clipboard.getText()?.text.orEmpty()
+                        if (pasted.isNotBlank()) onChange(if (prompt.isBlank()) pasted else "$prompt, $pasted", negative)
+                    }) { Text("Вставить") }
+                    TextButton(onClick = { onChange(tags(prompt).distinct().joinToString(", "), tags(negative).distinct().joinToString(", ")) }) {
+                        Text("Убрать дубли")
+                    }
+                    TextButton(onClick = { onChange("$prompt BREAK ", negative) }) { Text("BREAK") }
+                    TextButton(onClick = { backup = prompt to negative; onChange("", negative) }) { Text("Очистить") }
+                    backup?.let { old ->
+                        TextButton(onClick = { onChange(old.first, old.second); backup = null }) { Text("Вернуть") }
+                    }
+                }
             }
-            if (selected(preset, prompt, negative)) {
-                Button(onClick = click) { Text("✓ " + preset.name) }
-            } else {
-                OutlinedButton(onClick = click) { Text(preset.name) }
+            if (open) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf("Мои") + BUILT_IN.map { it.group }.distinct()).forEach { name ->
+                        FilterChip(
+                            selected = name == group,
+                            onClick = { group = name; prefs.edit().putString("group", name).apply() },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (group == "Мои") OutlinedButton(onClick = { editing = true }) { Text("+ Свой") }
+                    all.filter { it.group == group }.forEach { preset ->
+                        val active = selected(preset, prompt, negative)
+                        FilterChip(
+                            selected = active,
+                            onClick = {
+                                val (p, n) = toggle(preset, all, prompt, negative)
+                                onChange(p, n)
+                            },
+                            label = { Text(if (active) "✓ " + preset.name else preset.name) },
+                        )
+                    }
+                }
             }
         }
     }

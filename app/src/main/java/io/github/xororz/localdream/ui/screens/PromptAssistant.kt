@@ -1,6 +1,14 @@
 package io.github.xororz.localdream.ui.screens
 
 import android.content.Context
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -321,6 +329,7 @@ private fun PromptAssistantDialog(
     var message by remember { mutableStateOf("") }
     var version by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf(0) }
     var saved by remember {
         mutableStateOf((prefs.getString("saved", "") ?: "").split('\n').filter { it.isNotBlank() })
     }
@@ -397,44 +406,26 @@ private fun PromptAssistantDialog(
         ideaNegative = result.second
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = { if (busy == null) onClose() },
-        title = { Text("Помощник промпта") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Быстрые теги по фото (WD14)", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = busy == null, onClick = { picking = "onnx"; modelPicker.launch(arrayOf("*/*")) }) {
-                        Text(if (version >= 0 && tagger.model.exists()) "model.onnx ✓" else "model.onnx")
-                    }
-                    TextButton(enabled = busy == null, onClick = { picking = "csv"; modelPicker.launch(arrayOf("*/*")) }) {
-                        Text(if (version >= 0 && tagger.labels.exists()) "tags.csv ✓" else "tags.csv")
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Помощник", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vision.stop(); onClose() }) { Text("Закрыть") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Идея", "По фото", "Нейросети").forEachIndexed { index, label ->
+                        if (tab == index) Button(onClick = { tab = index }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
+                        else TextButton(onClick = { tab = index }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
                     }
                 }
-                if (version >= 0 && (tagger.model.exists() || tagger.labels.exists())) {
-                    TextButton(enabled = busy == null, onClick = { tagger.delete(); version++ }) {
-                        Text("Удалить теггер", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                Text("Медленная нейросеть (необязательно)", style = MaterialTheme.typography.titleSmall)
-                if (!vision.engineAvailable) Text("Движок нейросети не вошёл в эту сборку.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = busy == null, onClick = { picking = "model"; modelPicker.launch(arrayOf("*/*")) }) {
-                        Text(if (version >= 0 && vision.model.exists()) "Модель ✓" else "Модель")
-                    }
-                    TextButton(enabled = busy == null, onClick = { picking = "mmproj"; modelPicker.launch(arrayOf("*/*")) }) {
-                        Text(if (version >= 0 && vision.projector.exists()) "mmproj ✓" else "mmproj")
-                    }
-                }
-                if (version >= 0 && (vision.model.exists() || vision.projector.exists())) {
-                    TextButton(
-                        enabled = busy == null,
-                        onClick = { vision.model.delete(); vision.projector.delete(); version++ },
-                    ) { Text("Удалить нейросеть ИИ", color = MaterialTheme.colorScheme.error) }
-                }
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 busy?.let {
                     Text(it)
                     if (it.startsWith("Определяю")) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -442,6 +433,7 @@ private fun PromptAssistantDialog(
                 }
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
 
+                    if (tab == 0) {
                 Text("Идея", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = idea,
@@ -479,7 +471,8 @@ private fun PromptAssistantDialog(
                                         .replace(Regex("^\\s*(positive|prompt)\\s*:", RegexOption.IGNORE_CASE), "")
                                         .split(Regex("negative( prompt)?\\s*:", RegexOption.IGNORE_CASE))[0]
                                         .trim()
-                                    show(positive to "")
+                                    val frame = IdeaEngine.framing(source).joinToString(", ")
+                                    show(listOf(frame, positive).filter { it.isNotEmpty() }.joinToString(", ") to "")
                                 } else {
                                     val (positive, negative) = splitIdea(reply)
                                     show(IdeaEngine.clean(positive, source) to negative)
@@ -509,6 +502,22 @@ private fun PromptAssistantDialog(
                     ) { Text("Применить") }
                 }
 
+                OutlinedButton(onClick = { setText("background", IDEAS.random()) }) { Text("Случайная идея") }
+                OutlinedButton(
+                    enabled = combined().isNotEmpty(),
+                    onClick = { store((listOf(combined()) + saved).distinct().take(20)) },
+                ) { Text("Сохранить набор") }
+                saved.forEach { item ->
+                    Row {
+                        TextButton(enabled = busy == null, onClick = { onApply(item); onClose() }) {
+                            Text(item.take(28))
+                        }
+                        TextButton(onClick = { store(saved - item) }) { Text("✕") }
+                    }
+                }
+
+                    }
+                    if (tab == 1) {
                 Text("Кто описывает фото", style = MaterialTheme.typography.titleSmall)
                 if (tagOk && ready) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -526,6 +535,8 @@ private fun PromptAssistantDialog(
                 }
 
                 SLOTS.forEach { (key, title, instruction) ->
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(
                         value = texts[key].orEmpty(),
@@ -572,34 +583,56 @@ private fun PromptAssistantDialog(
                         ) { Text("Описать") }
                         TextButton(onClick = { setText(key, "") }) { Text("Очистить") }
                     }
-                }
-
-                OutlinedButton(onClick = { setText("background", IDEAS.random()) }) { Text("Случайная идея") }
-                OutlinedButton(
-                    enabled = combined().isNotEmpty(),
-                    onClick = { store((listOf(combined()) + saved).distinct().take(20)) },
-                ) { Text("Сохранить набор") }
-                saved.forEach { item ->
-                    Row {
-                        TextButton(enabled = busy == null, onClick = { onApply(item); onClose() }) {
-                            Text(item.take(28))
-                        }
-                        TextButton(onClick = { store(saved - item) }) { Text("✕") }
+                    }
                     }
                 }
 
+                    }
+                    if (tab == 2) {
+                Text("Быстрые теги по фото (WD14)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = busy == null, onClick = { picking = "onnx"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && tagger.model.exists()) "model.onnx ✓" else "model.onnx")
+                    }
+                    TextButton(enabled = busy == null, onClick = { picking = "csv"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && tagger.labels.exists()) "tags.csv ✓" else "tags.csv")
+                    }
+                }
+                if (version >= 0 && (tagger.model.exists() || tagger.labels.exists())) {
+                    TextButton(enabled = busy == null, onClick = { tagger.delete(); version++ }) {
+                        Text("Удалить теггер", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Text("Медленная нейросеть (необязательно)", style = MaterialTheme.typography.titleSmall)
+                if (!vision.engineAvailable) Text("Движок нейросети не вошёл в эту сборку.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = busy == null, onClick = { picking = "model"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && vision.model.exists()) "Модель ✓" else "Модель")
+                    }
+                    TextButton(enabled = busy == null, onClick = { picking = "mmproj"; modelPicker.launch(arrayOf("*/*")) }) {
+                        Text(if (version >= 0 && vision.projector.exists()) "mmproj ✓" else "mmproj")
+                    }
+                }
+                if (version >= 0 && (vision.model.exists() || vision.projector.exists())) {
+                    TextButton(
+                        enabled = busy == null,
+                        onClick = { vision.model.delete(); vision.projector.delete(); version++ },
+                    ) { Text("Удалить нейросеть ИИ", color = MaterialTheme.colorScheme.error) }
+                }
+                    }
+                }
+                if (tab == 1) {
+                    Button(
+                        enabled = busy == null && combined().isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        onClick = {
+                            val result = combined()
+                            if (result.isNotEmpty()) onApply(RuTranslator.translate(result))
+                            onClose()
+                        },
+                    ) { Text("Добавить в промпт") }
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = busy == null,
-                onClick = {
-                    val result = combined()
-                    if (result.isNotEmpty()) onApply(RuTranslator.translate(result))
-                    onClose()
-                },
-            ) { Text("Добавить в промпт") }
-        },
-        dismissButton = { TextButton(onClick = { vision.stop(); onClose() }) { Text("Закрыть") } },
-    )
+        }
+    }
 }

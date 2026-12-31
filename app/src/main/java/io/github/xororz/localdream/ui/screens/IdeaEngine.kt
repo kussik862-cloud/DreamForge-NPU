@@ -65,7 +65,7 @@ internal object IdeaEngine {
     }
 
     private fun matches(idea: String, name: String): Boolean =
-        Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(name) + "[а-я]{0,2}(?![\\p{L}\\p{N}])").containsMatchIn(idea)
+        Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(name) + (if (name.length > 3) "[а-я]{0,2}" else "[ауе]?") + "(?![\\p{L}\\p{N}])").containsMatchIn(idea)
 
     // Thousands of characters from the tagger's selected_tags.csv: tag words to tag, popular first.
     private var library: List<Pair<List<String>, String>> = emptyList()
@@ -141,6 +141,32 @@ internal object IdeaEngine {
 
     private val LOOK = listOf("hair", "eyes", "ears", "tail", "skin", "breasts", "twintails", "ponytail")
 
+    private val CLOSE = listOf("портрет", "крупн", "по пояс", "лицо", "аватар", "portrait", "close-up", "closeup", "upper body", "headshot")
+    private val ACTIONS = listOf(
+        listOf("гуля", "прогул", "идет", "идёт", "шага", "walk", "stroll") to "walking",
+        listOf("бежит", "бега", "running") to "running",
+        listOf("сидит", "сидя", "sitting") to "sitting",
+        listOf("лежит", "лежа", "lying") to "lying",
+        listOf("танцу", "танец", "dancing") to "dancing",
+        listOf("прыга", "прыжок", "jumping") to "jumping",
+    )
+    private val PLACES = listOf(
+        "улиц", "город", "парк", "мост", "площад", "набережн", "пляж", "горах", "дорог",
+        "street", "city", "park", "bridge", "beach", "forest", "road",
+    )
+
+    /** A walk or a place means the viewer wants to see the whole figure and the surroundings. */
+    fun framing(idea: String): List<String> {
+        val text = split(idea).first.lowercase()
+        if (CLOSE.any { it in idea.lowercase() }) return emptyList()
+        val words = text.split(Regex("[^\\p{L}-]+"))
+        fun has(stem: String) = words.any { it.startsWith(stem) }
+        val actions = ACTIONS.filter { (stems, _) -> stems.any { has(it) } }.map { it.second }
+        val nature = setOf("лес", "лесу", "поле", "поля")
+        if (actions.isEmpty() && PLACES.none { has(it) } && words.none { it in nature }) return emptyList()
+        return listOf("full body", "wide shot") + actions
+    }
+
     fun request(idea: String, asText: Boolean, current: String): String {
         val (text, order) = split(idea)
         val (known, _) = characters(text)
@@ -152,6 +178,10 @@ internal object IdeaEngine {
                 append("Describe the appearance and clothes of the character. ")
             } else {
                 append("For a named character write only the name and the series. Do NOT describe hair, eyes, body or clothes. ")
+            }
+            val frame = framing(idea)
+            if (frame.isNotEmpty()) {
+                append("This is a whole scene, not a portrait: ${frame.joinToString(", ")}, with the surroundings visible. ")
             }
             if (known.isNotEmpty()) append("Characters: ${known.joinToString("; ")}. ")
             if (current.isNotBlank()) append("Current prompt: $current. Change only what is asked. ")
@@ -179,13 +209,19 @@ internal object IdeaEngine {
             tag.isNotEmpty() && tag !in mine && UNASKED.none { it in words && it !in asked } &&
                 (look || LOOK.none { it in words && it !in asked })
         }
-        return (mine + extra).distinct().joinToString(", ")
+        val frame = framing(idea)
+        val scene = if (frame.isEmpty()) {
+            extra
+        } else {
+            extra.filter { it.lowercase() !in setOf("portrait", "close-up", "upper body", "looking at viewer") }
+        }
+        return (mine + frame + scene).distinct().joinToString(", ")
     }
 
     fun quick(idea: String): String {
         val (text, _) = split(idea)
         val (known, rest) = characters(text)
         val other = RuTranslator.translate(rest).split(',', '.', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-        return (known.flatMap { it.split(", ") } + other).distinct().joinToString(", ")
+        return (known.flatMap { it.split(", ") } + framing(idea) + other).distinct().joinToString(", ")
     }
 }

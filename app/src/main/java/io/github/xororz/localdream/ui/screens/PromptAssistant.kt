@@ -110,7 +110,7 @@ private class LocalVision(private val context: Context) {
         try {
             val started = ProcessBuilder(
                 binary.absolutePath, "-m", model.absolutePath, "--mmproj", projector.absolutePath,
-                "--image", input.absolutePath, "-p", prompt, "-n", "320", "-c", "4096",
+                "--image", input.absolutePath, "-p", prompt, "-n", "600", "-c", "4096",
                 "--temp", "0.2", "-t", "6", "--no-warmup",
             ).redirectError(log).start()
             process = started
@@ -120,7 +120,7 @@ private class LocalVision(private val context: Context) {
             var timedOut = false
             val watchdog = Thread {
                 try {
-                    if (!started.waitFor(6, java.util.concurrent.TimeUnit.MINUTES)) {
+                    if (!started.waitFor(10, java.util.concurrent.TimeUnit.MINUTES)) {
                         timedOut = true
                         started.destroyForcibly()
                     }
@@ -157,7 +157,7 @@ private class LocalVision(private val context: Context) {
             monitor.interrupt()
             val answer = output.toString().trim()
             check(!cancelled) { "Отменено" }
-            check(!timedOut) { "Нейросеть не успела за 6 минут. Возьмите модель поменьше (SmolVLM 500M)." }
+            check(!timedOut) { "Нейросеть не успела за 10 минут. Возьмите модель поменьше (SmolVLM 500M)." }
             check(code == 0 && answer.isNotEmpty()) {
                 "Нейросеть не ответила (код $code). " + log.readText().takeLast(400)
             }
@@ -409,6 +409,11 @@ private fun PromptAssistantDialog(
                         Text(if (version >= 0 && tagger.labels.exists()) "tags.csv ✓" else "tags.csv")
                     }
                 }
+                if (version >= 0 && (tagger.model.exists() || tagger.labels.exists())) {
+                    TextButton(enabled = busy == null, onClick = { tagger.delete(); version++ }) {
+                        Text("Удалить теггер", color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 Text("Медленная нейросеть (необязательно)", style = MaterialTheme.typography.titleSmall)
                 if (!vision.engineAvailable) Text("Движок нейросети не вошёл в эту сборку.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -418,6 +423,12 @@ private fun PromptAssistantDialog(
                     TextButton(enabled = busy == null, onClick = { picking = "mmproj"; modelPicker.launch(arrayOf("*/*")) }) {
                         Text(if (version >= 0 && vision.projector.exists()) "mmproj ✓" else "mmproj")
                     }
+                }
+                if (version >= 0 && (vision.model.exists() || vision.projector.exists())) {
+                    TextButton(
+                        enabled = busy == null,
+                        onClick = { vision.model.delete(); vision.projector.delete(); version++ },
+                    ) { Text("Удалить нейросеть ИИ", color = MaterialTheme.colorScheme.error) }
                 }
                 busy?.let {
                     Text(it)
@@ -449,7 +460,7 @@ private fun PromptAssistantDialog(
                     TextButton(
                         enabled = busy == null && idea.isNotBlank(),
                         onClick = { editCurrent = false; show(IdeaEngine.quick(idea) to "") },
-                    ) { Text("Быстро") }
+                    ) { Text("Быстро (только теги)") }
                     TextButton(
                         enabled = busy == null && idea.isNotBlank() && ready,
                         onClick = {
@@ -459,10 +470,11 @@ private fun PromptAssistantDialog(
                             run("Придумываю…") {
                                 val reply = withContext(Dispatchers.IO) { vision.idea(request) }
                                 if (text) {
-                                    val parts = reply.split(Regex("negative\\s*:", RegexOption.IGNORE_CASE), limit = 2)
-                                    val positive = parts[0].replace(Regex("positive\\s*:", RegexOption.IGNORE_CASE), "").trim()
-                                    val known = IdeaEngine.quick(IdeaEngine.characters(IdeaEngine.split(source).first).first.joinToString(", "))
-                                    show(listOf(known, positive).filter { it.isNotBlank() }.joinToString(", ") to parts.getOrElse(1) { "" }.trim())
+                                    val positive = reply
+                                        .replace(Regex("^\\s*(positive|prompt)\\s*:", RegexOption.IGNORE_CASE), "")
+                                        .split(Regex("negative( prompt)?\\s*:", RegexOption.IGNORE_CASE))[0]
+                                        .trim()
+                                    show(positive to "")
                                 } else {
                                     val (positive, negative) = splitIdea(reply)
                                     show(IdeaEngine.clean(positive, source) to negative)

@@ -131,36 +131,52 @@ internal object IdeaEngine {
                 tag.substringBefore(" \\(").split(' ').forEach { rest = rest.replace(it, " ") }
             }
         }
-        return found to rest.trim()
+        // Name and series only, unless the user asks how the character looks.
+        val wanted = if (wantsLook(idea)) found else found.map { it.split(", ").take(2).joinToString(", ") }
+        return wanted to rest.trim()
     }
+
+    fun wantsLook(idea: String): Boolean =
+        listOf("внешност", "одежд", "как выглядит", "appearance", "outfit").any { it in idea.lowercase() }
+
+    private val LOOK = listOf("hair", "eyes", "ears", "tail", "skin", "breasts", "twintails", "ponytail")
 
     fun request(idea: String, asText: Boolean, current: String): String {
         val (text, order) = split(idea)
         val (known, _) = characters(text)
+        val look = wantsLook(idea)
         return buildString {
-            append("You write prompts for an anime image model. Use ONLY what the idea says. ")
-            append("Never add mood, genre, style, lighting or background that was not requested. ")
-            append("If a character is named, name their series and canonical appearance. ")
-            if (known.isNotEmpty()) append("Include these tags unchanged: ${known.joinToString(", ")}. ")
-            if (current.isNotBlank()) append("Current prompt: $current. Change only what is asked. ")
-            if (asText) {
-                append("Reply as: POSITIVE: one or two short English sentences NEGATIVE: tag, tag ")
+            append("You write prompts for an anime image model. The attached picture is blank, ignore it. ")
+            append("Use ONLY what the idea asks for. Do not add mood, genre, style, lighting or background on your own. ")
+            if (look) {
+                append("Describe the appearance and clothes of the character. ")
             } else {
-                append("Reply as: POSITIVE: tag, tag NEGATIVE: tag, tag (English tags, up to 40 positive). ")
+                append("For a named character write only the name and the series. Do NOT describe hair, eyes, body or clothes. ")
             }
+            if (known.isNotEmpty()) append("Characters: ${known.joinToString("; ")}. ")
+            if (current.isNotBlank()) append("Current prompt: $current. Change only what is asked. ")
             if (order.isNotBlank()) append("The user tells you directly, obey it: $order. ")
-            append("Idea: $text")
+            append("Idea: $text. ")
+            if (asText) {
+                append("Answer in English with complete natural sentences forming one paragraph. ")
+                append("No tag lists, no labels, no negative prompt. Finish the last sentence.")
+            } else {
+                append("Answer exactly as: POSITIVE: tag, tag NEGATIVE: tag, tag ")
+                append("(English Danbooru tags, no sentences, only as many as needed).")
+            }
         }
     }
 
     fun clean(positive: String, idea: String): String {
         val (text, order) = split(idea)
         val asked = (RuTranslator.translate(text) + " " + order).lowercase()
+        val look = wantsLook(idea)
         val (known, _) = characters(text)
         val mine = known.flatMap { it.split(", ") }
         val extra = positive.split(',').map { it.trim() }.filter { tag ->
             val words = tag.lowercase().split(' ')
-            tag.isNotEmpty() && tag !in mine && UNASKED.none { it in words && it !in asked }
+            tag.isNotEmpty() && tag !in mine && UNASKED.none { it in words && it !in asked } &&
+                (look || LOOK.none { it in words && it !in asked })
         }
         return (mine + extra).distinct().joinToString(", ")
     }

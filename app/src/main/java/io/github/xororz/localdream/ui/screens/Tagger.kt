@@ -20,6 +20,15 @@ internal class Tagger(private val context: Context) {
     val labels = File(dir, "selected_tags.csv")
     val ready: Boolean get() = model.exists() && labels.exists()
 
+    fun delete() {
+        synchronized(LOCK) {
+            session?.close()
+            session = null
+        }
+        model.delete()
+        labels.delete()
+    }
+
     fun import(uri: Uri, target: File) {
         synchronized(LOCK) {
             session?.close()

@@ -180,10 +180,20 @@ class ModelDownloadService : Service() {
 
                             unzipFile(tempFile, extractTempDir)
 
-                            extractTempDir.listFiles()?.forEach { file ->
-                                file.renameTo(File(modelDir, file.name))
+                            // DF-UNPACK: a failed move must not look like success and leave gigabytes behind.
+                            var source: File = extractTempDir
+                            val top = source.listFiles().orEmpty()
+                            if (top.size == 1 && top[0].isDirectory) source = top[0]
+                            val unpacked = source.listFiles().orEmpty()
+                            check(unpacked.isNotEmpty()) { "Архив модели пуст" }
+                            unpacked.forEach { file ->
+                                val target = File(modelDir, file.name)
+                                if (!file.renameTo(target)) {
+                                    check(file.copyRecursively(target, overwrite = true)) { "Не удалось переместить модель" }
+                                    file.deleteRecursively()
+                                }
                             }
-                            extractTempDir.delete()
+                            extractTempDir.deleteRecursively()
                             extractTempDir = null
                         }
                     }

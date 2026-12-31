@@ -256,6 +256,7 @@ internal fun PromptAssistantButton(
     onNegative: (String) -> Unit = {},
     onApply: (String) -> Unit,
 ) {
+    if (!LocalContext.current.getSharedPreferences("assistant", Context.MODE_PRIVATE).getBoolean("enabled", true)) return
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }

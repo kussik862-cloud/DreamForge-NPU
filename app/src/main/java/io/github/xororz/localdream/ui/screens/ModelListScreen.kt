@@ -3950,6 +3950,7 @@ private fun AppearanceSection() {
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             LanguageRow()
             ModelSearchRow()
+            SettingsExtrasRow()
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             Column(
                 modifier = Modifier

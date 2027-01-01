@@ -20,6 +20,7 @@ import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -413,17 +414,42 @@ class ModelDownloadService : Service() {
     }
 
     private suspend fun unzipFile(zipFile: File, destDir: File) = withContext(Dispatchers.IO) {
-        ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+        // DF-PROGRESS: report how far into the archive we are, and allow cancelling.
+        val id = (_downloadState.value as? DownloadState.Extracting)?.modelId
+        val total = zipFile.length()
+        var done = 0L
+        var shown = 0L
+        val counted = object : java.io.FilterInputStream(zipFile.inputStream()) {
+            override fun read(): Int = super.read().also { if (it >= 0) done++ }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                super.read(b, off, len).also { if (it > 0) done += it }
+        }
+        ZipInputStream(java.io.BufferedInputStream(counted, 1 shl 20)).use { zis ->
+            val buffer = ByteArray(1 shl 20)
             var entry = zis.nextEntry
 
             while (entry != null) {
-                if (!entry.isDirectory) {
-                    val fileName = entry.name.substringAfterLast('/')
-                    if (fileName.isNotEmpty() && !fileName.startsWith(".") && !fileName.startsWith("__MACOSX")) {
-                        val file = File(destDir, fileName)
-
-                        java.io.BufferedOutputStream(FileOutputStream(file)).use { output ->
-                            zis.copyTo(output)
+                val fileName = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && fileName.isNotEmpty() && !fileName.startsWith(".") &&
+                    !fileName.startsWith("__MACOSX")
+                ) {
+                    FileOutputStream(File(destDir, fileName)).use { output ->
+                        while (true) {
+                            ensureActive()
+                            val count = zis.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            val now = System.currentTimeMillis()
+                            if (id != null && total > 0 && now - shown > 500) {
+                                shown = now
+                                _downloadState.value = DownloadState.Downloading(
+                                    modelId = id,
+                                    progress = (done.toFloat() / total).coerceIn(0f, 1f),
+                                    downloadedBytes = done,
+                                    totalBytes = total,
+                                )
+                            }
                         }
                     }
                 }

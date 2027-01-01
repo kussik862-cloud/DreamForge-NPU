@@ -84,7 +84,7 @@ private class LocalVision(private val context: Context) {
     /** Turns a free-form idea into prompt tags. The blank picture is only there for the CLI. */
     fun idea(text: String): String {
         cancelled = false
-        val blank = File(context.cacheDir, "blank.jpg")
+        val blank = File(context.cacheDir, "blank-${System.nanoTime()}.jpg")
         val bitmap = android.graphics.Bitmap.createBitmap(56, 56, android.graphics.Bitmap.Config.ARGB_8888)
         blank.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
         return ask(blank, text)
@@ -100,7 +100,7 @@ private class LocalVision(private val context: Context) {
         val bitmap = context.contentResolver.openInputStream(image)!!.use {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Не удалось прочитать фото")
-        val input = File(context.cacheDir, "vision.jpg")
+        val input = File(context.cacheDir, "vision-${System.nanoTime()}.jpg")
         // Large pictures take many minutes on a phone CPU, so shrink to 448 px.
         val ratio = minOf(1f, 448f / maxOf(bitmap.width, bitmap.height))
         val small = android.graphics.Bitmap.createScaledBitmap(
@@ -112,7 +112,7 @@ private class LocalVision(private val context: Context) {
     }
 
     private fun ask(input: File, prompt: String): String {
-        val log = File(context.cacheDir, "vision.log")
+        val log = File(context.cacheDir, "vision-${System.nanoTime()}.log")
         partial = ""
         stage = "Загружаю нейросеть…"
         try {
@@ -256,7 +256,14 @@ internal fun PromptAssistantButton(
     onNegative: (String) -> Unit = {},
     onApply: (String) -> Unit,
 ) {
-    if (!LocalContext.current.getSharedPreferences("assistant", Context.MODE_PRIVATE).getBoolean("enabled", true)) return
+    if (!LocalContext.current.getSharedPreferences("assistant", Context.MODE_PRIVATE).getBoolean("enabled", true)) {
+        if (RuTranslator.CYRILLIC.containsMatchIn(prompt)) {
+            Button(onClick = { onReplace(RuTranslator.translate(prompt)) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Быстрый перевод (словарь)")
+            }
+        }
+        return
+    }
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }

@@ -69,7 +69,8 @@ private fun searchHuggingFace(query: String): List<Found> {
         val tags = item.optJSONArray("tags") ?: JSONArray()
         val license = (0 until tags.length()).map { tags.getString(it) }
             .firstOrNull { it.startsWith("license:") }?.removePrefix("license:") ?: "не указана"
-        Found("Hugging Face", id, id, "загрузок ${item.optInt("downloads")} · лицензия $license", null)
+        val mature = (0 until tags.length()).any { tags.getString(it) == "not-for-all-audiences" }
+        Found("Hugging Face", id, id, (if (mature) "18+ · " else "") + "загрузок ${item.optInt("downloads")} · лицензия $license", null)
     }
 }
 
@@ -84,8 +85,37 @@ private fun huggingFaceFiles(id: String): List<RemoteFile> {
     }
 }
 
+private fun searchModelScope(query: String): List<Found> {
+    val root = JSONObject(get("https://www.modelscope.cn/openapi/v1/models?page_size=15&sort=downloads&search=" + URLEncoder.encode(query, "UTF-8")))
+    val data = root.optJSONObject("data") ?: root.optJSONObject("Data") ?: root
+    val list = data.optJSONArray("models") ?: data.optJSONArray("Models") ?: JSONArray()
+    return (0 until list.length()).mapNotNull { index ->
+        val item = list.getJSONObject(index)
+        var id = item.optString("id")
+        if ('/' !in id) id = item.optString("Path") + "/" + item.optString("Name")
+        if (id.length < 3 || id.startsWith("/")) return@mapNotNull null
+        val license = item.optString("license", item.optString("License")).ifEmpty { "не указана" }
+        Found("ModelScope", id, id, "загрузок ${item.optInt("downloads", item.optInt("Downloads"))} · лицензия $license", null)
+    }
+}
+
+private fun modelScopeFiles(id: String): List<RemoteFile> {
+    val root = JSONObject(get("https://www.modelscope.cn/api/v1/models/$id/repo/files?Revision=master&Recursive=true"))
+    val list = root.optJSONObject("Data")?.optJSONArray("Files") ?: JSONArray()
+    return (0 until list.length()).mapNotNull { index ->
+        val item = list.getJSONObject(index)
+        val path = item.optString("Path")
+        if (item.optString("Type") == "tree" || !supported(path)) return@mapNotNull null
+        RemoteFile(path, item.optLong("Size"), "https://www.modelscope.cn/models/$id/resolve/master/${Uri.encode(path, "/")}", item.optString("Sha256"))
+    }
+}
+
+private fun explicit(text: String) = listOf("nsfw", "not-for-all-audiences", "hentai", "porn").any { it in text.lowercase() }
+
 private fun searchCivitai(query: String, adult: Boolean): List<Found> {
-    val root = JSONObject(get("https://civitai.com/api/v1/models?limit=15&nsfw=$adult&query=" + URLEncoder.encode(query, "UTF-8")))
+    // Since 2026 civitai.com is the safe-for-work site and civitai.red holds everything.
+    val host = if (adult) "civitai.red" else "civitai.com"
+    val root = JSONObject(get("https://$host/api/v1/models?limit=15&nsfw=$adult&query=" + URLEncoder.encode(query, "UTF-8")))
     val items = root.getJSONArray("items")
     return (0 until items.length()).map { index ->
         val item = items.getJSONObject(index)
@@ -148,6 +178,13 @@ private fun ModelSearchDialog(onClose: () -> Unit) {
     var results by remember { mutableStateOf<List<Found>>(emptyList()) }
     var files by remember { mutableStateOf<Map<String, List<RemoteFile>>>(emptyMap()) }
     var message by remember { mutableStateOf("") }
+    var npu by remember { mutableStateOf(true) }
+    val soc = remember { if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else "" }
+    val ram = remember {
+        val info = android.app.ActivityManager.MemoryInfo()
+        context.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(info)
+        info.totalMem / 1073741824.0
+    }
     var busy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf<List<Loading>>(emptyList()) }
 
@@ -187,22 +224,73 @@ private fun ModelSearchDialog(onClose: () -> Unit) {
                         enabled = !busy && query.isNotBlank(),
                         onClick = {
                             work {
-                                val (first, second) = withContext(Dispatchers.IO) {
-                                    runCatching { searchHuggingFace(query) } to runCatching { searchCivitai(query, adult) }
+                                val answers = withContext(Dispatchers.IO) {
+                                    listOf(
+                                        "Hugging Face" to runCatching { searchHuggingFace(query) },
+                                        "Civitai" to runCatching { searchCivitai(query, adult) },
+                                        "ModelScope" to runCatching { searchModelScope(query) },
+                                    )
                                 }
-                                results = first.getOrDefault(emptyList()) + second.getOrDefault(emptyList())
-                                message = listOfNotNull(
-                                    first.exceptionOrNull()?.let { "Hugging Face: ${it.message}" },
-                                    second.exceptionOrNull()?.let { "Civitai: ${it.message}" },
-                                ).joinToString("\n").ifEmpty { if (results.isEmpty()) "Ничего не найдено" else "" }
+                                results = answers.flatMap { it.second.getOrDefault(emptyList()) }
+                                    .filter { adult || (!explicit(it.title) && !it.info.startsWith("18+")) }
+                                message = answers.mapNotNull { (site, result) ->
+                                    result.exceptionOrNull()?.let { "$site: ${it.message}" }
+                                }.joinToString("\n").ifEmpty { if (results.isEmpty()) "Ничего не найдено" else "" }
                             }
                         },
                     ) { Text("Искать") }
                     val flip = { adult = !adult }
-                    if (adult) Button(onClick = flip) { Text("✓ 18+ (Civitai)") }
-                    else OutlinedButton(onClick = flip) { Text("18+ (Civitai)") }
+                    if (adult) Button(onClick = flip) { Text("✓ Без цензуры") }
+                    else OutlinedButton(onClick = flip) { Text("Без цензуры") }
                 }
-                Text("Запрос уходит на huggingface.co и civitai.com. Промпты и фото не отправляются.", style = MaterialTheme.typography.bodySmall)
+                Text("Запрос уходит на Hugging Face, Civitai и ModelScope. Промпты и фото не отправляются.", style = MaterialTheme.typography.bodySmall)
+                val npuFlip = { npu = !npu }
+                if (npu) Button(onClick = npuFlip) { Text("✓ Только файлы для NPU (zip)") }
+                else OutlinedButton(onClick = npuFlip) { Text("Только файлы для NPU (zip)") }
+
+                Text("Рекомендации для вашего телефона", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${soc.ifEmpty { "процессор не определён" }} · ${ram.toInt() + 1} ГБ. Оценка по характеристикам, не замерено.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val strong = soc.startsWith("SM8650") || soc.startsWith("SM8750") || soc.startsWith("SM8850")
+                Text(
+                    if (adult) "Режим без цензуры: модели, умеющие 18+."
+                    else "Режим с цензурой: обычные модели, явное в поиске скрыто. Полной гарантии нет.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val ideas = buildList {
+                    if (strong) {
+                        if (adult) {
+                            add("WAI Illustrious, аниме · SDXL NPU" to "illustrious sdxl qnn")
+                            add("CyberRealistic, реализм · SDXL NPU" to "cyberrealistic sdxl qnn")
+                            add("Pony, персонажи и стили · SDXL" to "pony sdxl qnn")
+                        } else {
+                            add("SDXL Base, универсальная · NPU" to "sdxl base qnn")
+                            add("Animagine XL, аниме · SDXL" to "animagine xl qnn")
+                        }
+                    }
+                    if (soc.startsWith("SM")) {
+                        if (adult) add("ChilloutMix, реализм · SD 1.5 NPU, быстрая" to "chilloutmix qnn")
+                        else add("QteaMix, милый чиби-стиль · SD 1.5 NPU, быстрая" to "qteamix qnn")
+                    } else {
+                        add("SD 1.5 на CPU (без NPU Qualcomm)" to "stable diffusion 1.5 safetensors")
+                    }
+                }
+                ideas.forEach { (label, search) ->
+                    TextButton(onClick = {
+                        query = search
+                        npu = search.contains("qnn")
+                        message = "Нажмите «Искать»"
+                    }) { Text(label) }
+                }
+                val browser = androidx.compose.ui.platform.LocalUriHandler.current
+                Text("Сайты без открытого поиска, откроются в браузере:", style = MaterialTheme.typography.bodySmall)
+                Row {
+                    listOf("Tensor.Art" to "https://tensor.art", "SeaArt" to "https://www.seaart.ai", "LibLib" to "https://www.liblib.art").forEach { (name, url) ->
+                        TextButton(onClick = { browser.openUri(url) }) { Text(name) }
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
 
@@ -254,11 +342,16 @@ private fun ModelSearchDialog(onClose: () -> Unit) {
                     val list = found.files ?: files[key]
                     if (list == null) {
                         TextButton(enabled = !busy, onClick = {
-                            work { files = files + (key to withContext(Dispatchers.IO) { huggingFaceFiles(found.id) }) }
+                            work {
+                                files = files + (key to withContext(Dispatchers.IO) {
+                                    if (found.source == "ModelScope") modelScopeFiles(found.id) else huggingFaceFiles(found.id)
+                                })
+                            }
                         }) { Text("Показать файлы") }
                     } else {
-                        if (list.isEmpty()) Text("Подходящих файлов нет")
-                        list.forEach { file ->
+                        val shown = if (npu) list.filter { it.name.lowercase().endsWith(".zip") } else list
+                        if (shown.isEmpty()) Text("Подходящих файлов нет")
+                        shown.forEach { file ->
                             OutlinedButton(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {

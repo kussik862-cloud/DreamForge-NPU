@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class Item(val file: File, val title: String, val size: Long)
@@ -84,6 +85,7 @@ private fun StorageDialog(onClose: () -> Unit) {
     var app by remember { mutableStateOf(0L) }
     var confirm by remember { mutableStateOf<Item?>(null) }
     var version by remember { mutableStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(version) {
         withContext(Dispatchers.IO) {
@@ -117,13 +119,15 @@ private fun StorageDialog(onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Удалить «${item.title}»?") },
-            text = { Text("${pretty(item.size)}. Вернуть удалённое нельзя.") },
+            text = { Text("${pretty(item.size)}. Вернуть удалённое нельзя. Не удаляйте во время генерации или загрузки.") },
             confirmButton = {
                 TextButton(onClick = {
-                    item.file.deleteRecursively()
                     confirm = null
                     items = null
-                    version++
+                    scope.launch {
+                        withContext(Dispatchers.IO) { item.file.deleteRecursively() }
+                        version++
+                    }
                 }) { Text("Удалить") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Отмена") } },

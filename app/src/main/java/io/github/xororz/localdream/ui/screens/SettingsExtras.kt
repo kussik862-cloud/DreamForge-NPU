@@ -83,6 +83,7 @@ internal fun SettingsExtrasRow() {
                 })
             }
         }
+        DefaultModelRow()
         androidx.compose.material3.OutlinedButton(onClick = { storage = true }, modifier = Modifier.fillMaxWidth()) { Text("Память и удаление файлов") }
     }
     if (storage) StorageDialog { storage = false }

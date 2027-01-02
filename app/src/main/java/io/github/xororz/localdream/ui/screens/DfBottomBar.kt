@@ -1,6 +1,11 @@
 package io.github.xororz.localdream.ui.screens
 
 import android.content.Context
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Column
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -29,6 +34,49 @@ import io.github.xororz.localdream.ui.theme.snowCap
 
 private fun navPrefs(context: Context) = context.getSharedPreferences("nav", Context.MODE_PRIVATE)
 
+private fun downloaded(context: Context): List<String> =
+    java.io.File(context.filesDir, "models").listFiles().orEmpty()
+        .filter { it.isDirectory && !it.name.startsWith("upscaler") && !it.list().isNullOrEmpty() }
+        .map { it.name }
+        .sorted()
+
+/** The chosen default, otherwise the last used model, otherwise any downloaded one. */
+private fun startModel(context: Context): String? {
+    val ready = downloaded(context)
+    val prefs = navPrefs(context)
+    return listOf("default_model", "last_model").map { prefs.getString(it, "").orEmpty() }
+        .firstOrNull { it in ready } ?: ready.firstOrNull()
+}
+
+/** Settings row: which model "Создать" opens. */
+@Composable
+internal fun DefaultModelRow() {
+    val context = LocalContext.current
+    var chosen by remember { mutableStateOf(navPrefs(context).getString("default_model", "").orEmpty()) }
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("Модель по умолчанию: " + chosen.ifEmpty { "последняя" }, maxLines = 1)
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Модель по умолчанию") },
+            text = {
+                Column {
+                    (listOf("") + downloaded(context)).forEach { id ->
+                        TextButton(onClick = {
+                            chosen = id
+                            navPrefs(context).edit().putString("default_model", id).apply()
+                            open = false
+                        }) { Text((if (id == chosen) "✓ " else "") + id.ifEmpty { "Последняя использованная" }) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Закрыть") } },
+        )
+    }
+}
+
 /** Remembers the model in use, so "Создать" can reopen it. */
 @Composable
 internal fun DfRememberModel(modelId: String) {
@@ -55,26 +103,31 @@ internal fun DfBottomBar(onCreate: (String) -> Unit, onSettings: () -> Unit) {
         Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val items = listOf<Pair<String, () -> Unit>>(
                 "Создать" to {
-                    val last = navPrefs(context).getString("last_model", "").orEmpty()
-                    if (last.isEmpty()) {
-                        Toast.makeText(context, "Сначала выберите модель из списка", Toast.LENGTH_SHORT).show()
+                    val model = startModel(context)
+                    if (model == null) {
+                        Toast.makeText(context, "Сначала скачайте модель", Toast.LENGTH_SHORT).show()
                     } else {
-                        onCreate(last)
+                        onCreate(model)
                     }
                 },
                 "Поиск" to { search = true },
                 "Модели" to {},
-                "⚙ Настройки" to onSettings,
+                "Настройки" to onSettings,
             )
             items.forEach { (label, action) ->
-                val modifier = Modifier.weight(1f).height(48.dp)
+                val modifier = Modifier.weight(1f).height(54.dp)
                 val padding = PaddingValues(0.dp)
-                if (label == "Модели") {
-                    Button(onClick = action, modifier = modifier, contentPadding = padding) { Text(label, maxLines = 1) }
-                } else {
-                    TextButton(onClick = action, modifier = modifier, contentPadding = padding) {
-                        Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                val icon = when (label) { "Создать" -> "✦"; "Поиск" -> "⌕"; "Модели" -> "▦"; else -> "⚙" }
+                val content: @Composable () -> Unit = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(icon, fontSize = 17.sp, lineHeight = 20.sp)
+                        Text(label, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false)
                     }
+                }
+                if (label == "Модели") {
+                    Button(onClick = action, modifier = modifier, contentPadding = padding) { content() }
+                } else {
+                    TextButton(onClick = action, modifier = modifier, contentPadding = padding) { content() }
                 }
             }
         }

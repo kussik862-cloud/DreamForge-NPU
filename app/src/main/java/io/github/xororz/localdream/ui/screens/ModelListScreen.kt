@@ -1,5 +1,9 @@
 package io.github.xororz.localdream.ui.screens
 
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
 import io.github.xororz.localdream.ui.theme.snowCap
 import io.github.xororz.localdream.ui.theme.frost
 import androidx.compose.foundation.border
@@ -1100,13 +1104,15 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     else -> ditModels
                 }
 
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (page == 0 && !remoteActive) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             AddCustomModelButton(
                                 onClick = { showCustomModelDialog = true },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1115,7 +1121,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     }
 
                     if (page == 1 && !remoteActive) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             AddModelOutlinedCard(
                                 label = stringResource(R.string.add_custom_npu_model),
                                 accent = true,
@@ -1126,7 +1132,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     }
 
                     if (page == 2 && !remoteActive && DitEngine.isSupportedDevice()) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             AddModelOutlinedCard(
                                 label = stringResource(R.string.add_custom_dit_model),
                                 accent = true,
@@ -1140,7 +1146,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                         items = models,
                         key = { model -> model.id },
                     ) { model ->
-                        ModelCard(
+                        ModelTile(
                             model = model,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = tween(Motion.DurationMedium),
@@ -1164,13 +1170,13 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                             snackbarHostState.showSnackbar(msgRemoteOffline)
                                         }
                                     }
-                                    return@ModelCard
+                                    return@ModelTile
                                 }
                                 if (!Model.isDeviceSupported() && !model.runOnCpu && !model.isCustom) {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(msgUnsupportNpu)
                                     }
-                                    return@ModelCard
+                                    return@ModelTile
                                 }
                                 if (isSelectionMode) {
                                     if (model.isDownloaded) {
@@ -1205,7 +1211,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     }
 
                     if (models.isEmpty() && modelRepository.isLoaded) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             var visible by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) { visible = true }
                             AnimatedVisibility(

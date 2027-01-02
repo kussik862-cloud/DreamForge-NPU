@@ -92,16 +92,19 @@ fun Modifier.snowCap(): Modifier = composed {
     }
     drawWithContent {
         drawContent()
-        val unit = (3.dp + 5.dp * grown).toPx()
-        val snow = Color(0xFFF4F8FF)
-        var x = size.width * 0.12f
-        var i = 0
-        while (x < size.width * 0.86f) {
-            val r = unit * (0.7f + 0.3f * ((i * 7) % 5) / 4f)
-            drawOval(snow, Offset(x, -r * 0.65f), androidx.compose.ui.geometry.Size(r * 3.2f, r * 1.3f))
-            x += r * 2.1f
-            i++
+        // One soft, smooth drift along the middle of the top edge.
+        val height = (2.dp + 7.dp * grown).toPx()
+        val start = size.width * 0.14f
+        val width = size.width * 0.72f
+        val drift = androidx.compose.ui.graphics.Path().apply {
+            moveTo(start, 1.5f)
+            quadraticTo(start + width * 0.10f, -height * 1.05f, start + width * 0.28f, -height * 0.75f)
+            quadraticTo(start + width * 0.46f, -height * 1.45f, start + width * 0.66f, -height * 0.7f)
+            quadraticTo(start + width * 0.86f, -height * 1.0f, start + width, 1.5f)
+            quadraticTo(start + width * 0.5f, height * 0.45f, start, 1.5f)
+            close()
         }
+        drawPath(drift, Color(0xFFF4F8FF))
     }
 }
 

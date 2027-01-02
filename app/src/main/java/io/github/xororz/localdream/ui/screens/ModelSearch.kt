@@ -168,7 +168,7 @@ internal fun ModelSearchRow() {
 }
 
 @Composable
-private fun ModelSearchDialog(onClose: () -> Unit) {
+internal fun ModelSearchDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { context.getSystemService(DownloadManager::class.java) }

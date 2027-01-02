@@ -1,5 +1,7 @@
 package io.github.xororz.localdream.ui.screens
 
+import io.github.xororz.localdream.ui.theme.snowCap
+import io.github.xororz.localdream.ui.theme.frost
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import android.content.ContentValues
@@ -881,6 +883,12 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     }
 
     Scaffold(
+        bottomBar = {
+            DfBottomBar(
+                onCreate = { navController.navigate(Screen.ModelRun.createRoute(it)) },
+                onSettings = { showSettingsDialog = true },
+            )
+        },
         topBar = {
             LargeTopAppBar(
                 title = {
@@ -2188,7 +2196,8 @@ fun ModelCard(
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.large),
+            .snowCap()
+            .frost(MaterialTheme.shapes.large),
         colors = CardDefaults.elevatedCardColors(
             containerColor = backgroundColor,
             contentColor = primaryContent,

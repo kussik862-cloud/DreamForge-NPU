@@ -1,5 +1,6 @@
 package io.github.xororz.localdream.ui.screens
 
+import io.github.xororz.localdream.ui.theme.snowCap
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
@@ -204,6 +205,7 @@ fun ModelRunScreen(
     val serviceState by BackgroundGenerationService.generationState.collectAsState()
     val backendState by BackendService.backendState.collectAsState()
     val context = LocalContext.current
+    DfRememberModel(modelId)
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val generationPreferences = remember { GenerationPreferences(context) }
@@ -2412,7 +2414,7 @@ fun ModelRunScreen(
                             enabled = serviceState !is GenerationState.Progress &&
                                 !isRunning && !isUpscaling && !isUltrafixPreparing &&
                                 (selectedImageUri == null || base64EncodeDone),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().snowCap().height(56.dp),
                             shape = MaterialTheme.shapes.medium,
                         ) {
                             AnimatedContent(

@@ -73,6 +73,16 @@ internal fun SettingsExtrasRow() {
                 prefs.edit().putBoolean("enabled", it).apply()
             })
         }
+        listOf("Жидкое стекло", "Падающий снег", "Сугробы на кнопках").forEachIndexed { index, title ->
+            val fx = io.github.xororz.localdream.ui.theme.DfEffects
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f))
+                Switch(checked = when (index) { 0 -> fx.glass; 1 -> fx.snow; else -> fx.caps }, onCheckedChange = {
+                    when (index) { 0 -> fx.glass = it; 1 -> fx.snow = it; else -> fx.caps = it }
+                    fx.save(context)
+                })
+            }
+        }
         androidx.compose.material3.OutlinedButton(onClick = { storage = true }, modifier = Modifier.fillMaxWidth()) { Text("Память и удаление файлов") }
     }
     if (storage) StorageDialog { storage = false }

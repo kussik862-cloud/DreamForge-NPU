@@ -1,6 +1,8 @@
 package io.github.xororz.localdream.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,19 +39,6 @@ internal class BatchResult(val bitmap: Bitmap, val seed: Long?)
 @Composable
 internal fun BatchControls(count: Int, results: Int, onCount: (Int) -> Unit, onShow: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(1, 2, 4, 6, 10).forEach { n ->
-                val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-                if (n == count) {
-                    Button(onClick = { onCount(n) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text("×$n") }
-                } else {
-                    OutlinedButton(onClick = { onCount(n) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text("×$n") }
-                }
-            }
-        }
         if (results > 1) {
             OutlinedButton(onClick = onShow, modifier = Modifier.fillMaxWidth()) { Text("Все варианты ($results)") }
         }
@@ -96,5 +85,49 @@ internal fun BatchGridDialog(results: List<BatchResult>, onUseSeed: (Long) -> Un
                 }
             }
         }
+    }
+}
+
+/** One button next to "Создать" that cycles how many pictures are made. */
+@Composable
+internal fun DfCountButton(count: Int, onCount: (Int) -> Unit) {
+    val steps = listOf(1, 2, 4, 6, 10)
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { onCount(steps.firstOrNull { it > count } ?: 1) },
+        modifier = Modifier.height(56.dp).width(76.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    ) { Text("×$count") }
+}
+
+@Composable
+internal fun DfResultPreview(bitmap: Bitmap?, onOpen: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().height(if (bitmap == null) 120.dp else 300.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+            if (bitmap == null) {
+                Text("Здесь появится результат", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Image(
+                    bitmap.asImageBitmap(), "Открыть результат",
+                    modifier = Modifier.fillMaxWidth().height(300.dp).clickable(onClick = onOpen),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+    }
+}
+
+/** The negative prompt stays folded away until it is needed. */
+@Composable
+internal fun DfNegative(hasText: Boolean, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { open = !open }) {
+            Text("Негативный промпт" + (if (hasText) " •" else "") + if (open) " ▴" else " ▾")
+        }
+        if (open) content()
     }
 }

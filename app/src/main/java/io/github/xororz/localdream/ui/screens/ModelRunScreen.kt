@@ -1944,6 +1944,7 @@ fun ModelRunScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            DfResultPreview(currentBitmap) { coroutineScope.launch { pagerState.animateScrollToPage(1) } }
             AnimatedVisibility(
                 visible = intermediateBitmap == null,
                 enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
@@ -2225,6 +2226,7 @@ fun ModelRunScreen(
                             onShow = { showBatchGrid = true },
                         )
 
+                        DfNegative(negativePromptField.text.isNotEmpty()) {
                         ControlledPromptTagTextField(
                             controller = negativePromptField,
                             autocompleteAvailable = tagAutocompleteAvailable,
@@ -2238,7 +2240,10 @@ fun ModelRunScreen(
                                 )
                             },
                         )
+                        }
 
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DfCountButton(batchCounts) { onBatchCountsChange(it.toFloat()) }
                         Button(
                             onClick = {
                                 focusManager.clearFocus()
@@ -2444,6 +2449,7 @@ fun ModelRunScreen(
                                     Text(stringResource(R.string.generate_image))
                                 }
                             }
+                        }
                         }
                     }
                 }

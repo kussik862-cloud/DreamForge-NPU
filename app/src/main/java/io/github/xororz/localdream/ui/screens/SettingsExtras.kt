@@ -73,7 +73,7 @@ internal fun SettingsExtrasRow() {
                 prefs.edit().putBoolean("enabled", it).apply()
             })
         }
-        Button(onClick = { storage = true }, modifier = Modifier.fillMaxWidth()) { Text("Память и удаление файлов") }
+        androidx.compose.material3.OutlinedButton(onClick = { storage = true }, modifier = Modifier.fillMaxWidth()) { Text("Память и удаление файлов") }
     }
     if (storage) StorageDialog { storage = false }
 }

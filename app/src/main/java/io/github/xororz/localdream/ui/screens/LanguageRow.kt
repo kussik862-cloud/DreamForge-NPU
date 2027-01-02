@@ -27,7 +27,7 @@ internal fun LanguageRow() {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Язык / Language", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("ru" to "Русский", "en" to "English", "" to "Auto").forEach { (tag, label) ->
+            listOf("ru" to "Рус", "en" to "Eng", "" to "Авто").forEach { (tag, label) ->
                 val select = {
                     manager.applicationLocales =
                         if (tag.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)

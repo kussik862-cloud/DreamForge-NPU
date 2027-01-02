@@ -2237,13 +2237,14 @@ fun ModelCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(10.dp),
+                    .padding(14.dp),
             ) {
-                ModelArt(model.name)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // DF-SMALL
+                    ModelArt(model.name)
                     if (isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,

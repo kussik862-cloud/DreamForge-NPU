@@ -161,7 +161,7 @@ private fun downloads(manager: DownloadManager): List<Loading> =
 @Composable
 internal fun ModelSearchRow() {
     var open by remember { mutableStateOf(false) }
-    Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    androidx.compose.material3.OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Text("Поиск и загрузка моделей")
     }
     if (open) ModelSearchDialog { open = false }

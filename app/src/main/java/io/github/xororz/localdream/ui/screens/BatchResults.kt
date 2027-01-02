@@ -38,13 +38,16 @@ internal class BatchResult(val bitmap: Bitmap, val seed: Long?)
 internal fun BatchControls(count: Int, results: Int, onCount: (Int) -> Unit, onShow: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TextButton(onClick = {}, enabled = false) { Text("Кол-во") }
             listOf(1, 2, 4, 6, 10).forEach { n ->
-                if (n == count) Button(onClick = { onCount(n) }) { Text("$n") }
-                else OutlinedButton(onClick = { onCount(n) }) { Text("$n") }
+                val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                if (n == count) {
+                    Button(onClick = { onCount(n) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text("×$n") }
+                } else {
+                    OutlinedButton(onClick = { onCount(n) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text("×$n") }
+                }
             }
         }
         if (results > 1) {

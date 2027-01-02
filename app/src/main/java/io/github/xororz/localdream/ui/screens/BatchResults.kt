@@ -41,7 +41,7 @@ internal fun BatchControls(count: Int, results: Int, onCount: (Int) -> Unit, onS
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TextButton(onClick = {}, enabled = false) { Text("Картинок за раз") }
+            TextButton(onClick = {}, enabled = false) { Text("Кол-во") }
             listOf(1, 2, 4, 6, 10).forEach { n ->
                 if (n == count) Button(onClick = { onCount(n) }) { Text("$n") }
                 else OutlinedButton(onClick = { onCount(n) }) { Text("$n") }

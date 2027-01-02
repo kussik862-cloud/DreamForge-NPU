@@ -1,5 +1,6 @@
 package io.github.xororz.localdream.ui.screens
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import android.content.ContentValues
 import android.content.Context
@@ -2185,7 +2186,9 @@ fun ModelCard(
     }
 
     ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.large),
         colors = CardDefaults.elevatedCardColors(
             containerColor = backgroundColor,
             contentColor = primaryContent,
@@ -2234,8 +2237,9 @@ fun ModelCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(10.dp),
             ) {
+                ModelArt(model.name)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

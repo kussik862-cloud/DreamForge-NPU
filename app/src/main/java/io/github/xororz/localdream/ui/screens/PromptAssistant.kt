@@ -273,7 +273,7 @@ internal fun PromptAssistantButton(
     DisposableEffect(Unit) { onDispose { vision.stop() } }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Помощник промпта: стиль, поза, персонаж, фон")
+            Text("✨ Помощник: идея и фото")
         }
         if (RuTranslator.CYRILLIC.containsMatchIn(prompt)) {
             Button(onClick = { onReplace(RuTranslator.translate(prompt)) }, modifier = Modifier.fillMaxWidth()) {

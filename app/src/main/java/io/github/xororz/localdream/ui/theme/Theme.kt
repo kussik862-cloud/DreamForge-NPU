@@ -58,20 +58,23 @@ private inline val ThemeState.systemFollowsDark: Boolean
 @Composable
 fun LocalDreamTheme(themeState: ThemeState, content: @Composable () -> Unit) {
     val darkTheme = themeState.systemFollowsDark
-    val colorScheme = when {
+    // DF-DESIGN
+    val baseScheme = when {
         themeState.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        else -> themeState.preset.scheme(darkTheme).glass()
+        else -> themeState.preset.scheme(darkTheme)
     }
+
+    val colorScheme = if (darkTheme) baseScheme.glass() else baseScheme
 
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         typography = Typography,
         shapes = Shapes,
         motionScheme = MotionScheme.expressive(),
-        content = { GlassBackground(!themeState.dynamicColor, content) },
+        content = { GlassBackground(darkTheme, content) },
     )
 }

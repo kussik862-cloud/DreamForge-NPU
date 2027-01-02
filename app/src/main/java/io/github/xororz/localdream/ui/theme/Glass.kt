@@ -10,17 +10,24 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
-/** Translucent panels, so the moving background shows through. */
-internal fun ColorScheme.glass(): ColorScheme = copy(
-    background = background.copy(alpha = 0.84f),
-    surface = surface.copy(alpha = 0.84f),
-    surfaceContainerLowest = surfaceContainerLowest.copy(alpha = 0.85f),
-    surfaceContainerLow = surfaceContainerLow.copy(alpha = 0.82f),
-    surfaceContainer = surfaceContainer.copy(alpha = 0.84f),
-    surfaceContainerHigh = surfaceContainerHigh.copy(alpha = 0.97f),
-    surfaceContainerHighest = surfaceContainerHighest.copy(alpha = 0.9f),
-)
+/** Near-black base with translucent, slightly lighter panels: calm, minimal glass. */
+internal fun ColorScheme.glass(): ColorScheme {
+    val base = lerp(Color(0xFF07070B), primary, 0.035f)
+    fun pane(white: Float, alpha: Float) = lerp(base, Color.White, white).copy(alpha = alpha)
+    return copy(
+        background = base.copy(alpha = 0.82f),
+        surface = base.copy(alpha = 0.82f),
+        surfaceContainerLowest = pane(0.02f, 0.75f),
+        surfaceContainerLow = pane(0.05f, 0.7f),
+        surfaceContainer = pane(0.075f, 0.72f),
+        surfaceContainerHigh = pane(0.1f, 0.97f),
+        surfaceContainerHighest = pane(0.13f, 0.85f),
+        outline = Color.White.copy(alpha = 0.22f),
+        outlineVariant = Color.White.copy(alpha = 0.1f),
+    )
+}
 
 @Composable
 internal fun GlassBackground(enabled: Boolean, content: @Composable () -> Unit) {
@@ -29,9 +36,9 @@ internal fun GlassBackground(enabled: Boolean, content: @Composable () -> Unit) 
         return
     }
     val base = MaterialTheme.colorScheme.background.copy(alpha = 1f)
-    val first = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    val second = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
-    val phase = 0.35f
+    val first = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+    val second = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f)
+    // Deliberately static: a moving background made the app lag.
     Box(
         Modifier
             .fillMaxSize()
@@ -39,12 +46,12 @@ internal fun GlassBackground(enabled: Boolean, content: @Composable () -> Unit) 
                 drawRect(base)
                 fun blob(color: Color, x: Float, y: Float) {
                     val center = Offset(size.width * x, size.height * y)
-                    val radius = size.width * 0.9f
+                    val radius = size.width * 1.1f
                     drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center, radius), radius, center)
                 }
-                blob(first, 0.1f + 0.8f * phase, 0.15f + 0.2f * phase)
-                blob(second, 0.95f - 0.7f * phase, 0.85f - 0.3f * phase)
-                blob(first, 0.5f, 1.05f - 0.6f * phase)
+                blob(first, 0.05f, 0.02f)
+                blob(second, 1.0f, 0.55f)
+                blob(first, 0.2f, 1.05f)
             },
     ) { content() }
 }
